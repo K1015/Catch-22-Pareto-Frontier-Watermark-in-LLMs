@@ -1,6 +1,6 @@
 # Llama-2 LFQA Main
 
-This experiment is the authoritative reproduction path for the main Catch-22 table
+This experiment is the model-generation workflow for the main Catch-22 table
 on Llama-2-7B (paper Table 1, `tab:llama-main`). It runs the inference-time
 watermarking pipeline (`common/` + `Llama2-Watermark/`) over the LFQA prompts in
 `data/lfqa/inputs.jsonl`.
@@ -24,8 +24,7 @@ sampling parameters for this experiment.
 - **Evaluation parameters:** `vanilla` calibration, `target_fpr=0.01`, and the
   summarization attack model `facebook/bart-large-cnn`.
 
-The method and attack names above match the registries and terminology in the
-[repository README](../../README.md).
+See the [method references](../../Llama2-Watermark/README.md#method-references) for the implementations and papers.
 
 ## Files in this experiment
 
@@ -63,5 +62,5 @@ example `NUM_SAMPLES=50 experiments/llama2_lfqa_main/slurm/submit_all.sh`.
 
 Rendered tables are written to `$CATCH22_RESULTS_DIR/llama2_lfqa_main/rendered/`.
 
-For a stage-by-stage walkthrough, including single-GPU runs without SLURM, see
+For a stage-by-stage walkthrough, including single-GPU runs, see
 [`docs/reproduce_lfqa.md`](../../docs/reproduce_lfqa.md).

@@ -1,4 +1,4 @@
-# CPU image for the text-free hybrid replay bundle.
+# CPU Docker image for hybrid selection.
 FROM python:3.11.7-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1

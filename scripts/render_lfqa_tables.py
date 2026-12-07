@@ -73,41 +73,27 @@ def hybrid_cell(rep, cond):
 
 
 def render_md(results: Path, hdir: Path) -> str:
-    md = ["# LFQA results: Llama-2-7B and Mistral-7B\n",
-          "Cells: **AUROC / TPR@1%FPR / keyless z**, with the AUROC 95% paired-bootstrap interval in brackets "
-          "(2000 resamples over prompts). Each cell compares 150 watermarked with 150 unwatermarked completions "
-          "of the same prompts.\n",
-          "**Prompts.** The prompt sets are drawn from LFQA (Krishna et al., 2023), using the 487 LFQA prompts in "
-          "`data/LFQA_v2/reserve.jsonl`. For each model, the prompts are ranked by the next-token entropy of the "
-          "base model's unwatermarked completion; the 150 lowest-entropy prompts form the low-entropy set and the "
-          "150 highest the high-entropy set (`data/LFQA_entropy*/`, `scripts/select_entropy_strata.py`). The sets "
-          "are fixed before any watermarked text is generated. Attacks use the frozen attack profiles in "
-          "`experiments/attack_profiles/`.\n",
-          "**Keyless z-test.** As described in the paper's appendix (Detectability metrics), the keyless detector "
-          "tests the deviation of observed token statistics from their expected values under the null. A unigram "
-          "model p̂ (add-one smoothing) is fitted on the unwatermarked completions of the same prompts; each text "
-          "has mean surprisal s(x) = −(1/|x|) Σ log p̂(x_t); with μ₀, σ₀ the mean and standard deviation of s over "
-          "the unwatermarked completions, z = (mean_i s(y_i) − μ₀)/(σ₀/√N) over the N watermarked texts of the "
-          "condition (`common/evaluate_outputs.py`, metric `legacy-unigram`).\n",
-          "**Hybrid.** The selection rule of Section 4 (`common/paper_hybrid_rule.py`): the family is chosen from "
-          "the measured edit rate ε̂ and semantic flip rate ε̂_s by Definition 4.1 with the criterion of eq. (6), "
-          "and the scheme within the family by the appendix score S = AUC + 1/(1 + max(z, 0)), computed on rows "
-          "0–74. The cell shows the selected scheme and its metrics.\n"]
-    for model in ("llama2", "mistral"):
-        for _, arm_name, sub, arm_key in [a for a in ARMS if a[0] == model]:
-            tree = results / sub
-            eps = {c: (load(tree, "unigram", c) or {}).get("negative_mean_edit_rate") for c in CONDS}
-            md.append(f"\n## {MODEL_LABEL[model]}, LFQA {arm_name}-entropy set\n")
-            md.append("Measured edit rate ε̂: " + ", ".join(
-                f"{COND_LABEL[c]} {eps[c]:.3f}" for c in CONDS if c != "none" and eps[c] is not None) + ".\n")
-            md.append("| Method | " + " | ".join(COND_LABEL[c] for c in CONDS) + " |")
-            md.append("|---|" + "---|" * len(CONDS))
-            for m, label, fam in METHODS:
-                if (tree / m / "evaluations").is_dir():
-                    md.append(f"| {label}<sup>{fam}</sup> | " + " | ".join(cell(load(tree, m, c)) for c in CONDS) + " |")
-            rep = hybrid_report(hdir, arm_key)
-            md.append("| **Hybrid**⋆ | " + " | ".join(hybrid_cell(rep, c) for c in CONDS) + " |")
-    md.append("\nSuperscripts: B biased, F bias-free, S semantic, D distribution-preserving, ⋆ Hybrid.\n")
+    md = ["# Watermark detection results\n",
+          "The tables show AUROC for each method and edit condition. "
+          "The Hybrid row uses the method selected for that condition.\n",
+          "See [hybrid selection results](hybrid_selection.md) for the selected methods, "
+          "TPR at 1% FPR, and keyless z.\n"]
+    labels = ["Clean" if condition == "none" else COND_LABEL[condition] for condition in CONDS]
+    for model, arm_name, sub, arm_key in ARMS:
+        table = results / sub
+        md.append(f"\n## {MODEL_LABEL[model]}: {arm_name}-entropy prompts\n")
+        md.append("| Method | " + " | ".join(labels) + " |")
+        md.append("| --- | " + " | ".join(["---"] * len(CONDS)) + " |")
+        for method, label, _ in METHODS:
+            if (table / method / "evaluations").is_dir():
+                values = [load(table, method, condition) for condition in CONDS]
+                md.append(f"| {label} | " + " | ".join(
+                    f"{ev['auroc']:.3f}" if ev else "--" for ev in values) + " |")
+        report = hybrid_report(hdir, arm_key)
+        values = [((report or {}).get("conditions", {}).get(condition) or {}).get("hybrid")
+                  for condition in CONDS]
+        md.append("| **Hybrid** | " + " | ".join(
+            f"{value['auroc']:.3f}" if value else "--" for value in values) + " |")
     return "\n".join(md) + "\n"
 
 
@@ -147,34 +133,25 @@ def latex_table(model, arm_name, tree, hdir, arm_key) -> str:
 
 
 def render_hybrid_md(hdir: Path) -> str:
-    md = ["# Hybrid selection on the LFQA prompt sets\n",
-          "Rule: Section 4 of the paper, `common/paper_hybrid_rule.py`. Stage 1 chooses the family: "
-          "distribution-preserving when Pr[X < t] <= beta for X ~ Binomial(K, 1 - eps) (K = T, t = 0.9 K); otherwise "
-          "D_req^tok = log2(1/beta)/(T(1-eps)^2) and D_req^sem = log2(1/beta)/(T_s(1-2 eps_s)^2) are computed and the "
-          "semantic family is chosen when (1-2 eps_s)^2/(1-eps)^2 > T_s/T (eq. 6). Stage 2 chooses the scheme within "
-          "the family by S = AUC + 1/(1 + max(z, 0)) on rows 0-74. beta = 0.01.\n",
-          "Inputs: eps = token edit rate of the attacked unwatermarked texts; eps_s = Appendix G.4 flip rate of the "
-          "PMark sentence evidence bits (unaligned sentences counted as changed); T = tokens scored by the token-level "
-          "verifier; T_s = sentences scored by the semantic verifier.\n"]
-    for model in ("llama2", "mistral"):
-        for _, arm_name, _, arm_key in [a for a in ARMS if a[0] == model]:
-            rep = hybrid_report(hdir, arm_key)
-            if not rep:
+    md = ["# Hybrid selection results\n",
+          "Each row gives the selected watermark method and its detection metrics. "
+          "TPR is measured at a 1% false-positive rate. "
+          "Keyless z is the reported keyless detection statistic.\n"]
+    for model, arm_name, _, arm_key in ARMS:
+        report = hybrid_report(hdir, arm_key)
+        if not report:
+            continue
+        md.append(f"\n## {MODEL_LABEL[model]}: {arm_name}-entropy prompts\n")
+        md.append("| Condition | Selected method | AUROC | TPR at 1% FPR | Keyless z |")
+        md.append("| --- | --- | --- | --- | --- |")
+        for condition in CONDS:
+            hybrid = (report["conditions"].get(condition) or {}).get("hybrid")
+            if not hybrid:
                 continue
-            md.append(f"\n## {MODEL_LABEL[model]}, LFQA {arm_name}-entropy set\n")
-            md.append("| Condition | eps | eps_s | T | T_s | (1-2eps_s)^2/(1-eps)^2 | T_s/T | Family | Scheme | AUROC | TPR@1% | z |")
-            md.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
-            for c in CONDS:
-                rec = rep["conditions"].get(c)
-                if not rec:
-                    continue
-                s1, h, e = rec["stage1"], rec.get("hybrid") or {}, rec["edit"]
-                ratio = s1.get("retention_ratio")
-                unit = s1.get("unit_ratio_Ts_over_T")
-                fam = {"dp": "distribution-preserving", "token": "token-level", "semantic": "semantic"}.get(s1["family"], "--")
-                md.append(f"| {COND_LABEL[c]} | {rec['eps_used']:.3f} | {rec['eps_s_used']:.3f} | {e['T']:.0f} | {e['T_s']:.1f} | "
-                          f"{'--' if ratio is None else f'{ratio:.2f}'} | {'--' if unit is None else f'{unit:.3f}'} | {fam} | "
-                          f"{SHORT.get(h.get('scheme'), h.get('scheme'))} | {f3(h.get('auroc'))} | {f2(h.get('tpr_at_1_fpr'))} | {fz(h.get('keyless_z'))} |")
+            label = "Clean" if condition == "none" else COND_LABEL[condition]
+            method = SHORT.get(hybrid["scheme"], hybrid["scheme"])
+            md.append(f"| {label} | {method} | {hybrid['auroc']:.3f} | "
+                      f"{hybrid['tpr_at_1_fpr']:.2f} | {hybrid['keyless_z']:.1f} |")
     return "\n".join(md) + "\n"
 
 

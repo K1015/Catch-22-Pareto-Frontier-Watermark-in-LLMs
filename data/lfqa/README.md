@@ -1,15 +1,13 @@
-# LFQA input prompts
+# LFQA prompt pool
 
-`inputs.jsonl` contains 2,758 records from the original prompt pool. Model runs
-sample the number of records specified by their experiment manifest.
+`inputs.jsonl` contains 2,758 prompts. The experiment manifest sets the number
+of prompts used for a run.
 
-| Field | Purpose |
+| Field | Data |
 | --- | --- |
-| `prefix` | Exact prompt supplied to the model |
-| `gold_completion` | Reference answer with social-profile mentions redacted |
-| `q_id` | Public question identifier used to match records |
-| `category` | Topic grouping |
+| `prefix` | Model prompt |
+| `gold_completion` | Reference answer |
+| `q_id` | Question identifier |
+| `category` | Topic |
 
-Unused discussion metadata is excluded. Model prompt text is unchanged. Social-profile mentions in optional reference
-answers are redacted. The shared reader also accepts a `question` or `prompt` field when
-using a different dataset. See the experiment guide for generation commands.
+The shared reader accepts `prefix`, `question`, or `prompt` as the input field.

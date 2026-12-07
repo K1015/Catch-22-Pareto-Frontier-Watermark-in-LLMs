@@ -3,7 +3,7 @@
 The pipeline ships working SLURM launchers under `common/slurm/` and per-track
 entry points under `experiments/<track>/slurm/submit_all.sh`. Every path,
 partition, account, and queue cap is read from the `CATCH22_*` macros in your
-`env.sh` — no script contains a user name, cluster name, or absolute path.
+`env.sh`.
 
 ## How configuration flows
 

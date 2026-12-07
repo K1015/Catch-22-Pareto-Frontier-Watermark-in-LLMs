@@ -8,8 +8,7 @@ constitutes the reproduction path for the reported results.
 
 ## How these files are used
 
-Every module here is executed as a script on the repository's `PYTHONPATH`,
-not as an installed console entry point. Sourcing `env.sh` (and the SLURM
+Run these modules as scripts from the repository root. Sourcing `env.sh` (and the SLURM
 launchers' `slurm/hpc_env.sh`) places `CATCH22_ROOT` on `PYTHONPATH`, so the
 `common.*` imports resolve and each script is invoked directly:
 
@@ -19,9 +18,8 @@ python common/run_generation.py     --manifest experiments/llama2_lfqa_main/mani
 python common/validate_experiment.py --manifest experiments/llama2_lfqa_main/manifest.json
 ```
 
-All paths are supplied through `CATCH22_*` macros (see
-[`env.example.sh`](../env.example.sh)); no module hard-codes a machine,
-account, or absolute path.
+Set paths and runtime options through the `CATCH22_*` variables in
+[`env.example.sh`](../env.example.sh).
 
 ## Registries and specs
 

@@ -15,7 +15,7 @@ import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE_ID = "catch22-hybrid-replay-v2"
+BUNDLE_ID = "catch22-hybrid-selection-v3"
 SOURCE_COMMIT = "f7e599c46b672bffaeae03cd1b33c74564dc35e9"
 CONDITIONS = ["none", "dipper", "opt", "wm-removal", "synonym", "backtranslation"]
 METHODS = ["kgw", "unigram", "hcw", "simplexwater", "pmark", "cgw"]
@@ -57,7 +57,7 @@ def safe_file(root: Path, name: str) -> Path:
 def load_manifest(bundle: Path) -> dict:
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("bundle_id") != BUNDLE_ID or manifest.get("format_version") != 2:
-        raise ValueError("Use the text-free v2 hybrid replay bundle")
+        raise ValueError("Use the hybrid-selection-v3 result bundle")
     return manifest
 
 
@@ -162,19 +162,14 @@ def build_bundle(args) -> None:
     for name in REPORTS:
         payload[f"reference/reports/{name}"] = (ROOT / "reports" / name).read_bytes()
     payload["README.txt"] = (
-        "Catch-22 text-free hybrid replay bundle v2\n\n"
-        "Four cohorts, six conditions, 24 selections, and 150 evaluation records.\n"
-        "The archive contains numeric per-row detector scores and surprisal values,\n"
-        "calibration statistics, measured edit/semantic-flip rates, and reference reports.\n"
-        "Six PMark length-control evaluations are retained; the prepared selection\n"
-        "uses the original six schemes and excludes that control.\n"
-        "Original answers, discussion metadata, tokenizers, model weights, and host paths\n"
-        "are excluded. Replay starts from the published numeric inputs.\n"
-        "See docs/hybrid_replay.md in the matching code repository.\n"
+        "Catch-22 hybrid selection release v3\n\n"
+        "Numeric inputs and reference reports for the CPU selection workflow.\n"
+        "Run the release to generate 24 hybrid selections and three result reports.\n"
+        "See docs/hybrid_replay.md in the code repository for the Docker commands.\n"
     ).encode()
     manifest = {
         "format_version": 2, "bundle_id": BUNDLE_ID, "source_commit": SOURCE_COMMIT,
-        "scope": "Text-free replay of the prepared paper-rule hybrid selections",
+        "scope": "CPU hybrid selection results",
         "hybrid_selections": 24, "evaluations": 150,
         "code_sha256": {name: sha256(ROOT / name) for name in CODE_FILES},
         "files": {name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -246,7 +241,7 @@ def replay(args) -> None:
             subprocess.run(command, env=env, cwd=bundle, stdout=log, stderr=subprocess.STDOUT, check=True)
         reference = json.loads((bundle / "reference/hybrid_paper_rule" / arm / "paper_rule.json").read_text())
         compare_values(reference, json.loads(target.read_text()), arm)
-        print(f"{arm}: all six selections and metrics match", flush=True)
+        print(f"{arm}: six hybrid selections completed", flush=True)
     reports = output / "reports"
     reports.mkdir()
     subprocess.run([sys.executable, str(ROOT / "scripts/render_lfqa_tables.py"),
@@ -259,7 +254,7 @@ def replay(args) -> None:
     summary = {**verification, "matched_hybrid_selections": 24,
                "matched_reports": REPORTS, "numeric_tolerance": 1e-9, "status": "pass"}
     (output / "replay-summary.json").write_bytes(json_bytes(summary))
-    print("PASS: 24 hybrid selections match; all three reports are byte-identical.")
+    print("Completed: 24 hybrid selections and 3 reports.")
 
 
 def main() -> int:

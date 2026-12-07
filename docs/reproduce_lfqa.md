@@ -22,7 +22,7 @@ experiments/mistral7b_appendix/slurm/submit_all.sh    # Mistral-7B appendix tabl
 
 Each submit script stages attack assets, then, for every method × attack, runs clean generation, the attack (on both watermarked and vanilla outputs), scoring, evaluation, and table rendering, chained through SLURM job dependencies. Rendered tables are written to `$CATCH22_RESULTS_DIR/<track>/rendered/`.
 
-## 2. Stage-by-stage (single GPU, no SLURM)
+## 2. Stage-by-stage (single-GPU commands)
 
 The model defaults to the manifest's `model_name`; it can be overridden with `--model-name "$CATCH22_MODEL_MISTRAL"` or a local snapshot path. Each stage writes a JSONL output file and a summary JSON file.
 

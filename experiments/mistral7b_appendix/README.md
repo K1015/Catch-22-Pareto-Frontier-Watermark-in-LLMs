@@ -20,7 +20,7 @@ The manifest evaluates twelve watermarking methods:
 
 `kgw`, `unigram`, `dipmark`, `hcw`, `heavywater`, `simplexwater`, `semstamp`, `pmark`, `simmark`, `cgw`, `gaussmark`, and the Hybrid row produced by `common/paper_hybrid_rule.py`.
 
-The [methods table](../../README.md#methods-and-conditions) in the root README lists the corresponding families and references. The `kuditipudi` and `dawa` methods are not included in this track's manifest and are not run here.
+The [method references](../../Llama2-Watermark/README.md#method-references) link to each method's implementation and paper.
 
 `methods_generation.txt` lists the same twelve methods together with the `vanilla` unwatermarked baseline used for clean generation and calibration.
 
@@ -46,7 +46,7 @@ experiments/mistral7b_appendix/slurm/submit_all.sh
 NUM_SAMPLES=50 experiments/mistral7b_appendix/slurm/submit_all.sh
 ```
 
-Rendered tables are written under `$CATCH22_RESULTS_DIR/mistral7b_appendix/rendered/`. Stage-by-stage commands for single-GPU runs without SLURM are documented in [`docs/reproduce_lfqa.md`](../../docs/reproduce_lfqa.md), and the launcher and macro reference is documented in [`docs/slurm.md`](../../docs/slurm.md).
+Rendered tables are written under `$CATCH22_RESULTS_DIR/mistral7b_appendix/rendered/`. Stage-by-stage commands for single-GPU runs are documented in [`docs/reproduce_lfqa.md`](../../docs/reproduce_lfqa.md), and the launcher and macro reference is documented in [`docs/slurm.md`](../../docs/slurm.md).
 
 ## Files
 
