@@ -8,13 +8,13 @@ constitutes the reproduction path for the reported results.
 
 ## How these files are used
 
-Run these modules as scripts from the repository root. Sourcing `env.sh` (and the SLURM
-launchers' `slurm/hpc_env.sh`) places `CATCH22_ROOT` on `PYTHONPATH`, so the
-`common.*` imports resolve and each script is invoked directly:
+Run these modules as scripts from the repository root after sourcing `env.sh`:
 
 ```bash
 source env.sh
-python common/run_generation.py     --manifest experiments/llama2_lfqa_main/manifest.json --method kgw
+python common/run_generation.py --manifest experiments/llama2_lfqa_main/manifest.json --method kgw \
+  --output-file "$CATCH22_RESULTS_DIR/llama2_lfqa_main/kgw/raw/clean.jsonl" \
+  --summary-file "$CATCH22_RESULTS_DIR/llama2_lfqa_main/kgw/summary/clean_generation.json"
 python common/validate_experiment.py --manifest experiments/llama2_lfqa_main/manifest.json
 ```
 
@@ -72,7 +72,7 @@ all supplied by `CATCH22_SLURM_*` macros.
 | --- | --- |
 | `hpc_env.sh` | Shared environment sourced by every launcher: self-locates `CATCH22_ROOT`, sources `env.sh`, activates the configured conda environment, and exports the HF cache and `PYTHONPATH`. |
 | `slurm_queue_lib.sh` | Queue-headroom and concurrency-throttling helpers that respect the `CATCH22_SLURM_MAX_*_JOBS` caps. |
-| `submit_lfqa_track.sh` | Orchestrates a full track: asset staging, preflight, generation, attacks, scoring, evaluation, and table render, wired with SLURM job dependencies. |
+| `submit_lfqa_track.sh` | Orchestrates a full track: asset staging, preflight, generation, attacks, scoring, evaluation, hybrid selection, and table render, wired with SLURM job dependencies. |
 | `run_stage_assets_short.sh` | Runs `stage_attack_assets.py`. |
 | `run_preflight_gpu_short.sh`, `run_preflight_methods_array_gpu_short.sh` | Per-method preflight checks (single job and array). |
 | `run_generation_gpu.sh`, `run_generation_array_gpu.sh`, `run_generation_shard_array_gpu.sh` | Clean generation (single, array, and sharded array). |
@@ -81,7 +81,7 @@ all supplied by `CATCH22_SLURM_*` macros.
 | `run_score_gpu.sh`, `run_score_short.sh` | Native re-scoring. |
 | `run_merge_scored_shards_short.sh` | Merges scored shards. |
 | `run_eval_short.sh` | Runs `evaluate_outputs.py`. |
-| `run_render_short.sh` | Runs `render_tables.py`. |
+| `run_render_short.sh` | Computes the hybrid selection and runs `render_tables.py`. |
 | `run_task_file_gpu.sh`, `run_task_file_gpu_short.sh`, `run_task_file_short.sh`, `run_task_wave_controller_short.sh` | Generic task-file runners and the wave controller that batches queued work under the concurrency caps. |
 
 See [`docs/reproduce_lfqa.md`](../docs/reproduce_lfqa.md) for stage-by-stage

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,7 @@ if __package__ is None or __package__ == "":
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from common.manifests import load_manifest
+from common.method_registry import get_method_spec
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,9 @@ def _checks_for_manifest(results_root: Path, manifest) -> list[PathCheck]:
 
     for method in manifest.methods:
         method_root = results_root / method
+        if get_method_spec(method).engine == "selector":
+            checks.append(PathCheck(f"{method} selection", method_root / "paper_rule.json", kind="json"))
+            continue
         checks.extend(
             [
                 PathCheck(f"{method} raw clean", method_root / "raw" / "clean.jsonl", manifest.num_samples, "jsonl"),
@@ -118,8 +123,8 @@ def _checks_for_manifest(results_root: Path, manifest) -> list[PathCheck]:
     if manifest.table:
         checks.extend(
             [
-                PathCheck("rendered table tex", (manifest.manifest_path.parent / manifest.table.output_tex).resolve()),
-                PathCheck("rendered table json", (manifest.manifest_path.parent / manifest.table.output_json).resolve(), kind="json"),
+                PathCheck("rendered table tex", (results_root / manifest.table.output_tex).resolve()),
+                PathCheck("rendered table json", (results_root / manifest.table.output_json).resolve(), kind="json"),
             ]
         )
 
@@ -130,7 +135,8 @@ def main() -> None:
     args = parse_args()
     manifest = load_manifest(args.manifest)
     repo_root = Path(__file__).resolve().parents[1]
-    results_root = Path(args.results_root).resolve() if args.results_root else (repo_root / "results" / manifest.results_subdir).resolve()
+    results_base = Path(os.environ.get("CATCH22_RESULTS_DIR", repo_root / "results"))
+    results_root = Path(args.results_root).resolve() if args.results_root else (results_base / manifest.results_subdir).resolve()
 
     report: dict[str, object] = {
         "manifest": str(manifest.manifest_path),

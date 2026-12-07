@@ -17,15 +17,15 @@ bounded_cap() {
 }
 
 gpu_partition_cap() {
-  bounded_cap "${GPU_PARALLEL_CAP:-4}" 4 gpu
+  bounded_cap "${CATCH22_SLURM_MAX_GPU_JOBS:-${GPU_PARALLEL_CAP:-4}}" 4 gpu
 }
 
 gpu_short_partition_cap() {
-  bounded_cap "${GPU_SHORT_PARALLEL_CAP:-2}" 2 gpu-short
+  bounded_cap "${CATCH22_SLURM_MAX_GPU_SHORT_JOBS:-${GPU_SHORT_PARALLEL_CAP:-2}}" 2 gpu-short
 }
 
 short_partition_cap() {
-  bounded_cap "${SHORT_PARALLEL_CAP:-8}" 8 short
+  bounded_cap "${CATCH22_SLURM_MAX_CPU_JOBS:-${SHORT_PARALLEL_CAP:-8}}" 8 short
 }
 
 active_partition_job_count() {

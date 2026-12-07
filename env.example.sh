@@ -10,8 +10,7 @@
 #     source env.sh
 #
 # Every path and site-specific setting used by the Python pipeline and the
-# SLURM launchers is derived from the CATCH22_* variables below. Nothing in
-# host-specific paths and scheduler values come from this configuration.
+# SLURM launchers is derived from the CATCH22_* variables below.
 #
 # `env.sh` is git-ignored so your local paths never get committed.
 # ---------------------------------------------------------------------------
@@ -55,10 +54,9 @@ CATCH22_MODEL_MISTRAL="${CATCH22_MODEL_MISTRAL:-mistralai/Mistral-7B-v0.1}"
 
 # --- SLURM site configuration (only needed for cluster runs) ---------------
 # Partition names, account, GPU spec and time limits are 100% site-specific.
-# Fill in the values your scheduler expects; leave a value empty to omit the
-# corresponding sbatch flag.
+# Fill in the values your scheduler expects. An empty account omits --account.
 CATCH22_SLURM_GPU_PARTITION="${CATCH22_SLURM_GPU_PARTITION:-gpu}"
-CATCH22_SLURM_GPU_SHORT_PARTITION="${CATCH22_SLURM_GPU_SHORT_PARTITION:-gpu}"
+CATCH22_SLURM_GPU_SHORT_PARTITION="${CATCH22_SLURM_GPU_SHORT_PARTITION:-gpu-short}"
 CATCH22_SLURM_CPU_PARTITION="${CATCH22_SLURM_CPU_PARTITION:-short}"
 CATCH22_SLURM_ACCOUNT="${CATCH22_SLURM_ACCOUNT:-}"           # e.g. --account=<name>; empty = omit
 CATCH22_SLURM_GRES="${CATCH22_SLURM_GRES:-gpu:1}"            # e.g. gpu:1 or gpu:h100:1

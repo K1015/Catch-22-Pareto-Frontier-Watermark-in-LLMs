@@ -56,7 +56,7 @@ def extract_reference_text(sample: dict) -> str:
                 return str(value[0]).replace("@@@@@@", " ").strip()
             if isinstance(value, str):
                 return value.replace("@@@@@@", " ").strip()
-    for key in ("answer", "response", "completion", "text"):
+    for key in ("gold_completion", "answer", "response", "completion", "text"):
         value = sample.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
@@ -110,6 +110,7 @@ def main() -> None:
         if args.methods
         else list(manifest.methods)
     )
+    methods = [method for method in methods if get_method_spec(method).engine != "selector"]
     num_samples = args.num_samples if args.num_samples is not None else manifest.preflight_num_samples
     max_new_tokens = args.max_new_tokens if args.max_new_tokens is not None else manifest.max_new_tokens
     samples = read_jsonl(dataset_path)[:num_samples]

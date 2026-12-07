@@ -2,16 +2,18 @@
 set -euo pipefail
 
 ROOT="${CATCH22_ROOT:?source env.sh first}"
+cd "$ROOT"
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 MANIFEST_REL="${MANIFEST_REL:?MANIFEST_REL is required}"
 MANIFEST="$ROOT/$MANIFEST_REL"
-LOG_ROOT="$ROOT/logs"
+LOG_ROOT="${CATCH22_LOG_DIR:-$ROOT/logs}"
 mkdir -p "$LOG_ROOT"
 
 # shellcheck source=/dev/null
 source "$ROOT/common/slurm/slurm_queue_lib.sh"
 
 MODEL_NAME="${MODEL_NAME:-}"
-CONDA_ENV_NAME="${CONDA_ENV_NAME:-base}"
+CONDA_ENV_NAME="${CONDA_ENV_NAME:-${CATCH22_CONDA_ENV:-catch22}}"
 NUM_SAMPLES="${NUM_SAMPLES:-}"
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-}"
 TEMPERATURE="${TEMPERATURE:-}"
@@ -28,9 +30,24 @@ BT_FORWARD_MODEL="${BT_FORWARD_MODEL:-Helsinki-NLP/opus-mt-en-fr}"
 BT_BACKWARD_MODEL="${BT_BACKWARD_MODEL:-Helsinki-NLP/opus-mt-fr-en}"
 
 RESULTS_SUBDIR="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["results_subdir"])' "$MANIFEST")"
-RESULTS_ROOT="${RESULTS_ROOT:-$ROOT/results/$RESULTS_SUBDIR}"
+RESULTS_ROOT="${RESULTS_ROOT:-${CATCH22_RESULTS_DIR:-$ROOT/results}/$RESULTS_SUBDIR}"
 METHODS_CSV="${METHODS:-$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["methods"]))' "$MANIFEST")}"
+METHOD_PLAN="$(python3 - "$METHODS_CSV" <<'PY'
+import sys
+from common.method_registry import get_method_spec
+methods = [m.strip() for m in sys.argv[1].split(",") if m.strip()]
+generators = [m for m in methods if get_method_spec(m).engine != "selector"]
+if not generators:
+    raise SystemExit("Choose at least one generation method.")
+print(int("hybrid" in methods), ",".join(generators))
+PY
+)"
+RUN_HYBRID="${METHOD_PLAN%% *}"
+METHODS_CSV="${METHOD_PLAN#* }"
+# Export the method list by name so commas stay inside its value in SLURM.
+export METHODS="$METHODS_CSV"
 ATTACKS_CSV="${ATTACKS:-$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["attacks"]))' "$MANIFEST")}"
+export ATTACKS="$ATTACKS_CSV"
 DATASET_PATH="$(python3 -c 'import json,os,sys; data=json.load(open(sys.argv[1])); path=data.get("dataset_path"); print(os.path.normpath(os.path.join(os.path.dirname(sys.argv[1]), path)) if path else "")' "$MANIFEST")"
 
 STAGE_SCRIPT="$ROOT/common/slurm/run_stage_assets_short.sh"
@@ -51,10 +68,28 @@ submit_job() {
   local export_args="$4"
   local script_path="$5"
 
-  local cmd=(sbatch --parsable)
+  local site_partition wall_time
+  case "$partition" in
+    gpu)
+      site_partition="${CATCH22_SLURM_GPU_PARTITION:-gpu}"
+      wall_time="${CATCH22_SLURM_GPU_TIME:-08:00:00}" ;;
+    gpu-short)
+      site_partition="${CATCH22_SLURM_GPU_SHORT_PARTITION:-gpu-short}"
+      wall_time="${CATCH22_SLURM_GPU_SHORT_TIME:-02:00:00}" ;;
+    short)
+      site_partition="${CATCH22_SLURM_CPU_PARTITION:-short}"
+      wall_time="${CATCH22_SLURM_CPU_TIME:-08:00:00}" ;;
+    *) echo "Unknown job partition: $partition" >&2; return 1 ;;
+  esac
+  local cmd=(sbatch --parsable --partition="$site_partition" --time="$wall_time"
+    --mem="${CATCH22_SLURM_MEM:-96GB}" --cpus-per-task="${CATCH22_SLURM_CPUS:-4}"
+    --output="$LOG_ROOT/%x-%j.out" --error="$LOG_ROOT/%x-%j.err")
+  [[ "$partition" == "short" ]] || cmd+=(--gres="${CATCH22_SLURM_GRES:-gpu:1}")
+  [[ -z "${CATCH22_SLURM_ACCOUNT:-}" ]] || cmd+=(--account="$CATCH22_SLURM_ACCOUNT")
   [[ -n "$dependency" ]] && cmd+=(--dependency="$dependency")
   cmd+=(--export="$export_args" "$script_path")
-  submit_with_headroom "$partition" "$cap" "${cmd[@]}"
+  wait_for_partition_slots "$site_partition" "$cap" 1
+  "${cmd[@]}"
 }
 
 split_csv() {
@@ -69,7 +104,7 @@ stage_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},HF_CACHE=${HF_CA
 stage_job="$(submit_job "short" "$(short_partition_cap)" "" "$stage_export" "$STAGE_SCRIPT")"
 echo "Submitted asset staging: $stage_job"
 
-preflight_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},OUTPUT_JSON=${RESULTS_ROOT}/preflight_check.json,NUM_SAMPLES=${PREFLIGHT_NUM_SAMPLES},METHODS=${METHODS_CSV}"
+preflight_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},OUTPUT_JSON=${RESULTS_ROOT}/preflight_check.json,NUM_SAMPLES=${PREFLIGHT_NUM_SAMPLES},METHODS"
 [[ -n "$MODEL_NAME" ]] && preflight_export+=",MODEL_NAME=${MODEL_NAME}"
 [[ -n "$MAX_NEW_TOKENS" ]] && preflight_export+=",MAX_NEW_TOKENS=${MAX_NEW_TOKENS}"
 preflight_job="$(submit_job "gpu-short" "$(gpu_short_partition_cap)" "afterok:${stage_job}" "$preflight_export" "$PREFLIGHT_SCRIPT")"
@@ -183,7 +218,8 @@ for method in "${methods[@]}"; do
   done
 done
 
-render_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},RESULTS_ROOT=${RESULTS_ROOT}"
+render_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},RESULTS_ROOT=${RESULTS_ROOT},RUN_HYBRID=${RUN_HYBRID},ATTACKS"
+[[ -n "$MODEL_NAME" ]] && render_export+=",MODEL_NAME=${MODEL_NAME}"
 render_job="$(submit_job "short" "$(short_partition_cap)" "$(join_afterok "${render_deps[@]}")" "$render_export" "$RENDER_SCRIPT")"
 echo "Submitted final render: $render_job"
 echo "All LFQA jobs submitted for $MANIFEST_REL"

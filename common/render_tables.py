@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -53,9 +54,23 @@ def _method_condition_rows(manifest, results_root: Path) -> list[dict]:
     for method in manifest.methods:
         spec = get_method_spec(method)
         condition_summaries: dict[str, dict | None] = {}
+        selection = {}
+        if spec.engine == "selector":
+            selection = _load_summary(results_root / method / "paper_rule.json") or {}
         for attack in manifest.attacks:
-            summary_path = results_root / method / "evaluations" / f"{attack}.json"
-            condition_summaries[attack] = _load_summary(summary_path)
+            selected_method = method
+            if spec.engine == "selector":
+                chosen = selection.get("conditions", {}).get(attack, {}).get("hybrid")
+                if not chosen:
+                    condition_summaries[attack] = None
+                    continue
+                selected_method = chosen["scheme"]
+            summary_path = results_root / selected_method / "evaluations" / f"{attack}.json"
+            summary = _load_summary(summary_path)
+            condition_summaries[attack] = (
+                {**summary, "selected_method": selected_method}
+                if summary is not None and spec.engine == "selector" else summary
+            )
         rows.append(
             {
                 "method": method,
@@ -197,9 +212,10 @@ def main() -> None:
     args = parse_args()
     manifest = load_manifest(args.manifest)
     repo_root = Path(__file__).resolve().parents[1]
-    results_root = Path(args.results_root).resolve() if args.results_root else (repo_root / "results" / manifest.results_subdir)
-    output_tex = Path(args.output_tex).resolve() if args.output_tex else (manifest.manifest_path.parent / manifest.table.output_tex)
-    output_json = Path(args.output_json).resolve() if args.output_json else (manifest.manifest_path.parent / manifest.table.output_json)
+    results_base = Path(os.environ.get("CATCH22_RESULTS_DIR", repo_root / "results"))
+    results_root = Path(args.results_root).resolve() if args.results_root else (results_base / manifest.results_subdir).resolve()
+    output_tex = Path(args.output_tex).resolve() if args.output_tex else (results_root / manifest.table.output_tex)
+    output_json = Path(args.output_json).resolve() if args.output_json else (results_root / manifest.table.output_json)
 
     rows = _method_condition_rows(manifest, results_root)
     # Validate and materialize the TeX in memory before touching either output;

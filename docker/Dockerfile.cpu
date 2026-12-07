@@ -1,5 +1,6 @@
-# CPU image: unit tests, re-evaluation of the shipped scored rows, the hybrid experiment
-# and the tables. No GPU, no model weights; needs only the two tokenizers (mounted cache).
+# CPU image for unit tests and evaluation of mounted experiment outputs.
+# Mount the experiment results and tokenizer cache to run selection and tables.
+# For the release bundle, use docker/Dockerfile.replay (docs/hybrid_replay.md).
 #   docker build -f docker/Dockerfile.cpu -t catch22:cpu .
 #   docker run --rm -v $PWD/artifacts/results:/data/results -v $PWD/artifacts/hf_cache:/hf_cache \
 #     -v $PWD/reports:/opt/catch22/reports catch22:cpu all

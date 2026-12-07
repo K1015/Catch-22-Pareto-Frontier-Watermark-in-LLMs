@@ -1,4 +1,4 @@
-# Numeric CPU replay of the prepared hybrid-selection experiment.
+# Numeric inputs for CPU hybrid selection.
 numpy==1.26.4
 scipy==1.11.4
 scikit-learn==1.8.0

@@ -28,11 +28,9 @@ partition, account, and queue cap is read from the `CATCH22_*` macros in your
 | `CATCH22_SLURM_GRES` / `CATCH22_SLURM_MEM` / `CATCH22_SLURM_CPUS` | GPU spec, memory, cores (see the `#SBATCH` defaults in each `run_*.sh`) |
 | `CATCH22_SLURM_MAX_GPU_JOBS` / `..._GPU_SHORT_JOBS` / `..._CPU_JOBS` | Queue-headroom caps enforced by `slurm_queue_lib.sh` |
 
-The orchestrator injects `--partition` (and `--account`) onto every `sbatch`
-call from these macros, overriding the generic defaults baked into the
-`#SBATCH` directives. To change GPU spec, wall-time, or memory, either edit the
-`#SBATCH` lines in the relevant `run_*.sh` template or pass an `sbatch`
-override when submitting.
+The orchestrator applies the configured partition, account, GPU resource,
+memory, CPU count, and time limit to each job. Set `CATCH22_SLURM_GPU_TIME`,
+`CATCH22_SLURM_GPU_SHORT_TIME`, and `CATCH22_SLURM_CPU_TIME` for the time limits.
 
 ## Running a full track
 
@@ -65,12 +63,12 @@ METHOD=kgw,INPUT_FILE=...,OUTPUT_FILE=...,SUMMARY_FILE=... \
   common/slurm/run_generation_gpu.sh
 ```
 
-Logs are written to `logs/<job-name>-<job-id>.out|err` under `CATCH22_ROOT`
-(created automatically by `hpc_env.sh`).
+Logs are written to `CATCH22_LOG_DIR` as `<job-name>-<job-id>.out` and `.err`.
+The default log directory is `logs/` under the repository root.
 
 ## Queue policy
 
-`slurm_queue_lib.sh` throttles submissions so the number of concurrently
-active jobs per partition never exceeds your `CATCH22_SLURM_MAX_*` caps. Tune
+`slurm_queue_lib.sh` throttles submissions so the number of queued and running
+jobs per partition stays within your `CATCH22_SLURM_MAX_*` caps. Tune
 these to match your site's QOS limits; the defaults (4 GPU / 2 GPU-short / 8
 CPU) are conservative.

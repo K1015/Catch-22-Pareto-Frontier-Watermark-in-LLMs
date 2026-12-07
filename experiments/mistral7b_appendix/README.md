@@ -22,7 +22,9 @@ The manifest evaluates twelve watermarking methods:
 
 The [method references](../../Llama2-Watermark/README.md#method-references) link to each method's implementation and paper.
 
-`methods_generation.txt` lists the same twelve methods together with the `vanilla` unwatermarked baseline used for clean generation and calibration.
+`methods_generation.txt` lists the eleven watermark generators and the `vanilla`
+unwatermarked baseline. The final stage computes the Hybrid row from their
+evaluation results.
 
 ## Attacks
 
@@ -32,7 +34,7 @@ The manifest applies seven attack conditions, defined in `common/attack_registry
 
 ## Running
 
-Validate the manifest, then submit the full pipeline (asset staging, clean generation, attacks, scoring, keyed and keyless evaluation, and table rendering) for every method and attack combination:
+Validate the manifest, then submit the full pipeline (asset staging, clean generation, attacks, scoring, keyed and keyless evaluation, hybrid selection, and table rendering) for every method and attack combination:
 
 ```bash
 source env.sh

@@ -1,6 +1,6 @@
 # Reproducing the LFQA experiments
 
-This guide assumes that [Installation](../README.md#installation) has been completed via `scripts/setup_env.sh` and that `env.sh` has been sourced. `scripts/setup_env.sh` installs `requirements.txt`, the NLTK corpora used by the attacks, and runs `scripts/fetch_external.sh` to clone the upstream method repositories into `external/`.
+First follow [Set up model experiments](../scripts/README.md#set-up-model-experiments), then source `env.sh`. `scripts/setup_env.sh` installs `requirements.txt`, the NLTK corpora used by the attacks, and runs `scripts/fetch_external.sh` to clone the upstream method repositories into `external/`.
 
 The full pipeline is manifest-driven. The one-command path is the per-track submit script; the stage-by-stage commands below apply to a single-GPU run without SLURM or to the isolated execution of a single method.
 
@@ -20,7 +20,7 @@ experiments/llama2_lfqa_main/slurm/submit_all.sh      # Llama-2-7B main table
 experiments/mistral7b_appendix/slurm/submit_all.sh    # Mistral-7B appendix table
 ```
 
-Each submit script stages attack assets, then, for every method × attack, runs clean generation, the attack (on both watermarked and vanilla outputs), scoring, evaluation, and table rendering, chained through SLURM job dependencies. Rendered tables are written to `$CATCH22_RESULTS_DIR/<track>/rendered/`.
+Each submit script stages attack assets, then, for every method × attack, runs clean generation, the attack (on both watermarked and vanilla outputs), scoring, evaluation, hybrid selection, and table rendering, chained through SLURM job dependencies. Rendered tables are written to `$CATCH22_RESULTS_DIR/<track>/rendered/`.
 
 ## 2. Stage-by-stage (single-GPU commands)
 
@@ -72,7 +72,14 @@ python common/evaluate_outputs.py \
   --output-json "$R/$METHOD/evaluations/dipper.json" \
   --condition-label dipper --target-fpr 0.01
 
-# 2e. Render the table once all methods and conditions are evaluated.
+# 2e. Select the hybrid once all methods and conditions are evaluated.
+CONDITIONS="$(python -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["attacks"]))' "$M")"
+python common/paper_hybrid_rule.py --tree "$R" \
+  --tokenizer-model "$CATCH22_MODEL_MISTRAL" --attacks "$CONDITIONS" \
+  --split "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["num_samples"] // 2)' "$M")" \
+  --output "$R/hybrid/paper_rule.json"
+
+# 2f. Render the table.
 python common/render_tables.py --manifest "$M" --results-root "$R"
 ```
 

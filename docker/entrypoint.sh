@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Catch-22 container entry point. Mounts:
-#   /data/results  results trees (the shipped artifacts/results, or a fresh run's output)
+#   /data/results  experiment output trees
 #   /hf_cache      Hugging Face hub cache holding models--<org>--<name>/ (tokenizers at least)
 set -euo pipefail
 cd /opt/catch22
@@ -43,7 +43,7 @@ case "$cmd" in
   *) cat <<'USAGE'
 usage: docker run ... catch22:<cpu|gpu> <command> [KEY=VALUE ...]
   test        unit tests (detector invariants, hybrid rule, pipeline checks)
-  verify      re-run the evaluator on the shipped scored rows; must reproduce every evaluation
+  verify      re-run the evaluator on mounted scored experiment outputs
   hybrid      the paper's hybrid selection rule on both models' LFQA prompt sets
   tables      render reports/lfqa_tables.{md,tex}
   all         test + verify + hybrid + tables (CPU)

@@ -46,8 +46,8 @@ python common/validate_experiment.py --manifest experiments/llama2_lfqa_main/man
 ```
 
 Then submit the whole pipeline on a SLURM cluster — asset staging, preflight,
-clean generation, attacks, scoring, keyed and keyless evaluation, and table
-render:
+clean generation, attacks, scoring, keyed and keyless evaluation, hybrid
+selection, and table rendering:
 
 ```bash
 source env.sh
