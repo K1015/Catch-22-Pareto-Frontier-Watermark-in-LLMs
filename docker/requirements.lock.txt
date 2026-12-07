@@ -1,0 +1,25 @@
+# Exact versions of the runtime used for the reported experiments (Python 3.11.7,
+# torch 2.5.1+cu121), so tokenization, embeddings and detector inputs are identical.
+# torch is installed separately (CUDA or CPU build).
+transformers==4.36.0
+tokenizers==0.15.2
+sentencepiece==0.2.1
+sentence-transformers==3.0.1
+huggingface-hub==0.36.0
+safetensors==0.6.2
+accelerate==1.12.0
+numpy==1.26.4
+scipy==1.11.4
+scikit-learn==1.8.0
+nltk==3.8.1
+POT==0.9.6.post1
+datasets==4.4.2
+protobuf==6.33.5
+regex==2023.10.3
+tqdm==4.67.1
+# datasets (imported by sentence-transformers) and its stack, as on the cluster
+pyarrow==22.0.0
+pandas==3.0.0
+fsspec==2023.10.0
+dill==0.4.0
+multiprocess==0.70.18

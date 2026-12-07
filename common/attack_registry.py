@@ -59,7 +59,7 @@ ATTACK_SPECS: dict[str, AttackSpec] = {
     ),
     "backtranslation": AttackSpec(
         name="backtranslation",
-        partition="short",
+        partition="gpu",
         nominal_edit_rate=0.42,
         uses_translation_models=True,
         description="MarianMT en-fr-en backtranslation.",
@@ -108,4 +108,3 @@ def list_attacks(include_identity: bool = True) -> list[str]:
     if include_identity:
         return attacks
     return [attack for attack in attacks if attack != "none"]
-

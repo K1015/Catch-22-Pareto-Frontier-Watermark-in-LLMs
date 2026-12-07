@@ -472,8 +472,8 @@ class Llama2DiPmarkLFQA:
 def main() -> None:
     config = {
         "model_name": "meta-llama/Llama-2-7b-hf",
-        "input_file": "./data/LFQA/inputs.jsonl",
-        "output_dir": "./data/LFQA/",
+        "input_file": "./data/lfqa/inputs.jsonl",
+        "output_dir": "./data/lfqa/",
         "num_samples": 5,
         "max_new_tokens": 300,
         "alpha": 0.45,

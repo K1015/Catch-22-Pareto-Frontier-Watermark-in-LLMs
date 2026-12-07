@@ -50,7 +50,10 @@ account, or absolute path.
 | `score_outputs.py` | Re-scores clean or attacked outputs with each method's native verifier, emitting per-sample detector scores. |
 | `evaluate_outputs.py` | Aggregates scores into the reported metrics: keyed **AUROC**, **TPR@1%FPR** (`--target-fpr 0.01`), the keyless **z-score** detector, and realized **edit-rate**. |
 | `render_tables.py` | Renders the paper-facing LaTeX and JSON tables from the consolidated summaries. |
-| `build_hybrid_selector_results.py` | Materializes the paper's Hybrid result tree by selecting per-family representatives so the standard renderer can consume it; the Hybrid method is a family selector, not a logit-level blend. |
+| `paper_hybrid_rule.py` | The hybrid selection rule of Section 4 (Definition 4.1 with the eq. (6) criterion, appendix within-family score) run on measured edit and flip rates; produces the Hybrid row. |
+| `keyless_metrics.py` | Attack-conditioned paired keyless statistic (optional `--keyless-metric attack-conditioned-paired-unigram-v1`). |
+| `rate_control.py`, `calibrate_attack_profiles.py`, `freeze_attack_profiles.py`, `score_attack_quality.py`, `materialize_attack_candidate_grid.py` | Watermark-blind attack calibration: candidate grids, edit-rate control, selection and freezing of attack profiles. |
+| `exact_stack.py`, `model_provenance.py`, `resolve_hf_exact_stack.py`, `validate_hf_exact_stack.py`, `freeze_rate_matched_protocol.py` | Frozen model snapshots, resolved model revisions, and run locks recorded with every generation and attack. |
 
 ## Merge and validation helpers
 

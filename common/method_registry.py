@@ -43,7 +43,8 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         family_superscript="B",
         display_name="Unigram",
         script_name="llama2_Unigram_inference_LFQA.py",
-        method_kwargs={"gamma": 0.5, "delta": 2.0},
+        # A fixed watermark_key lets generation and scoring share one green list.
+        method_kwargs={"gamma": 0.5, "delta": 2.0, "watermark_key": "catch22-unigram-key-v1"},
     ),
     "dipmark": MethodSpec(
         preset="dipmark",
@@ -215,8 +216,8 @@ METHOD_SPECS: dict[str, MethodSpec] = {
         family="hybrid",
         family_superscript="star",
         display_name="Hybrid",
-        script_name="llama2_Hybrid_inference_LFQA.py",
-        noise_level=0.18,
+        # Selector-produced row (common/paper_hybrid_rule.py); there is no generator.
+        engine="selector",
         highlight="rowcolor{blue!15}",
     ),
     "dawa": MethodSpec(
@@ -298,8 +299,6 @@ def runtime_watermark_params(spec: MethodSpec) -> dict:
     params["engine"] = spec.engine
     if spec.method.startswith("hcw"):
         params["hcw_method"] = spec.hcw_method
-    if spec.method == "hybrid":
-        params["noise_level"] = spec.noise_level
     return params
 
 

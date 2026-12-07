@@ -32,6 +32,7 @@ BATCH_SAVE="${BATCH_SAVE:-5}"
 AUXILIARY_MODEL="${AUXILIARY_MODEL:-}"
 START_INDEX="${START_INDEX:-}"
 RESUME="${RESUME:-0}"
+REQUIRE_HF_MODEL_REVISIONS="${REQUIRE_HF_MODEL_REVISIONS:-0}"
 
 cmd=(
   python3 "$ROOT/common/run_generation.py"
@@ -52,4 +53,5 @@ cmd=(
 [[ -n "$TOP_P" ]] && cmd+=(--top-p "$TOP_P")
 [[ -n "$TOP_K" ]] && cmd+=(--top-k "$TOP_K")
 [[ "$RESUME" == "1" ]] && cmd+=(--resume)
+[[ "$REQUIRE_HF_MODEL_REVISIONS" == "1" ]] && cmd+=(--require-hf-model-revisions)
 "${cmd[@]}"

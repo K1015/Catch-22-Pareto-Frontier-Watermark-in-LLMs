@@ -1,0 +1,266 @@
+diff --git a/sampling_lsh_utils.py b/sampling_lsh_utils.py
+index 86e1eff..c18a8a3 100644
+--- a/sampling_lsh_utils.py
++++ b/sampling_lsh_utils.py
+@@ -2,15 +2,17 @@ import sampling_utils
+ import torch
+ import torch.nn.functional as F
+ from transformers import GenerationConfig, StoppingCriteriaList
+-from sbert_lsh_model import SBERTLSHModel
++from typing import TYPE_CHECKING
+ from transformers.modeling_utils import PreTrainedModel
+ from transformers.tokenization_utils import PreTrainedTokenizer
+ import numpy as np
+ from sampling_utils import SentenceEndCriteria, device, gen_sent
+ 
++if TYPE_CHECKING:
++    from sbert_lsh_model import SBERTLSHModel
++
+ # rng = torch.Generator()
+ device = "cuda" if torch.cuda.is_available() else "cpu"
+-rng = torch.Generator(device)
+ MAX_TRIALS = sampling_utils.MAX_TRIALS
+ hash_key = sampling_utils.hash_key
+ 
+@@ -24,19 +26,25 @@ def cosine_distance_matrix(x, y):
+     ).view(x.size(0), y.size(0))
+ 
+ 
+-def get_mask_from_seed(lsh_dim: int, accept_rate: float, seed: int):
++def get_mask_from_seed(lsh_dim: int, accept_rate: float, seed: int, device=None):
+     n_bins = 2**lsh_dim
+     n_accept = int(n_bins * accept_rate)
+-    rng.manual_seed(hash_key * seed)
+-    vocab_permutation = torch.randperm(n_bins, device='cuda', generator=rng)
++    if accept_rate > 0 and n_accept == 0:
++        n_accept = 1
++    target_device = torch.device(device or sampling_utils.device)
++    generator_device = "cuda" if target_device.type == "cuda" else "cpu"
++    rng = torch.Generator(device=generator_device)
++    rng.manual_seed(hash_key * int(seed))
++    vocab_permutation = torch.randperm(n_bins, device=target_device, generator=rng)
+     greenlist_ids = vocab_permutation[:n_accept]
+-    return greenlist_ids.to(device)
++    return set(int(value) for value in greenlist_ids.detach().cpu().tolist())
+ 
+ 
+-def reject_close_generation(lsh_model, sents, margin, cutoff=None):
++def reject_close_generation(lsh_model, sents, margin, cutoff=None, device=None):
++    target_device = torch.device(device or sampling_utils.device)
+     embeds = lsh_model.get_embeddings(sents)
+-    embeds = torch.tensor(embeds, device='cuda')
+-    normals = torch.tensor(lsh_model.hasher.normals, device='cuda')
++    embeds = torch.tensor(embeds, device=target_device)
++    normals = torch.tensor(lsh_model.hasher.normals, device=target_device)
+     if cutoff != None:
+         normals = normals[:cutoff]
+ 
+@@ -60,7 +68,7 @@ def lsh_reject_completion(
+         prompt: str,
+         model: PreTrainedModel, 
+         tokenizer: PreTrainedTokenizer, gen_config: GenerationConfig,  # gen args
+-        lsh_model: SBERTLSHModel, lsh_dim: int,  # LSH args
++        lsh_model: "SBERTLSHModel", lsh_dim: int,  # LSH args
+         # watermark args. lambda is probability of accepting (i.e., green list size)
+         lmbd=1.0,
+         device='cuda',
+@@ -70,7 +78,7 @@ def lsh_reject_completion(
+     stats = {}
+     sent_end_criteria = SentenceEndCriteria(tokenizer)
+     lsh_seed = lsh_model.get_hash([prompt])[0]
+-    accept_mask = get_mask_from_seed(lsh_dim, lmbd, lsh_seed)
++    accept_mask = get_mask_from_seed(lsh_dim, lmbd, lsh_seed, device=device)
+ 
+     text = prompt
+     new_text = prompt
+@@ -85,45 +93,42 @@ def lsh_reject_completion(
+     debug_text_segments = [(prompt, text_ids.size(1), lsh_seed)]
+     while True:
+         stopping_criteria = StoppingCriteriaList([sent_end_criteria])
+-        if "opt" in model.config._name_or_path:
+-            new_text, new_text_ids = gen_sent(model = model, 
+-                tokenizer = tokenizer, 
+-                text_ids = text_ids,
+-                gen_config = gen_config,
+-                stopping_criteria = stopping_criteria
+-            )
+-        else:
+-            raise NotImplementedError("model type not supported")
++        new_text, new_text_ids = gen_sent(
++            model=model,
++            tokenizer=tokenizer,
++            text_ids=text_ids,
++            gen_config=gen_config,
++            stopping_criteria=stopping_criteria,
++        )
+         if new_text == '':
+             print('WARNING: stopped generation because generated nothing (after discarding last generated token)', flush=True)
+             break
+         total_trials += 1
+         current_trials += 1
+         accepted_text, _ = reject_close_generation(
+-                lsh_model, [new_text], margin=margin, cutoff=None)
+-        if (len(accepted_text) == 0 and current_trials < MAX_TRIALS):
++                lsh_model, [new_text], margin=margin, cutoff=None, device=device)
++        if len(accepted_text) == 0 and current_trials < MAX_TRIALS:
+             continue
+         lsh_candidate = lsh_model.get_hash([new_text])[0]
+-        if lsh_candidate not in accept_mask:
++        if lsh_candidate not in accept_mask and current_trials < MAX_TRIALS:
+             continue
+-        if (lsh_candidate in accept_mask) or current_trials >= MAX_TRIALS:
+-            if current_trials >= MAX_TRIALS:
+-                print(
+-                    f'WARNING: desired semantic signature can\'t be sampled after max_trials {MAX_TRIALS}', flush=True)
+-                print(f'CONTEXT: {text}', flush=True)
+-                print(
+-                    f'NOTE: use regular (non-filtered-by-sig) continuation: {new_text}', flush=True)
+-                maxedout_trials += 1
+-            debug_text_segments.append(
+-                (new_text, new_text_ids.size(1) - text_ids.size(1), lsh_candidate))
+-            current_trials = 0
+-            success_trials += 1
+-            # passed, proceed to next sentence
+-            lsh_seed = lsh_candidate
+-            accept_mask = get_mask_from_seed(lsh_dim, lmbd, lsh_seed)
+-            text += new_text
+-            text_ids = new_text_ids
+-            sent_end_criteria.update(text)
+-            if (len(text_ids[0]) - prompt_length) >= gen_config.max_new_tokens-1:
+-                break
+-    return text
+\ No newline at end of file
++        if current_trials >= MAX_TRIALS:
++            print(
++                f'WARNING: desired semantic signature can\'t be sampled after max_trials {MAX_TRIALS}', flush=True)
++            print(f'CONTEXT: {text}', flush=True)
++            print(
++                f'NOTE: use regular (non-filtered-by-sig) continuation: {new_text}', flush=True)
++            maxedout_trials += 1
++        debug_text_segments.append(
++            (new_text, new_text_ids.size(1) - text_ids.size(1), lsh_candidate))
++        current_trials = 0
++        success_trials += 1
++        # passed, proceed to next sentence
++        lsh_seed = lsh_candidate
++        accept_mask = get_mask_from_seed(lsh_dim, lmbd, lsh_seed, device=device)
++        text_ids = new_text_ids
++        text = tokenizer.decode(text_ids[0], skip_special_tokens=True)
++        sent_end_criteria.update(text)
++        if (len(text_ids[0]) - prompt_length) >= gen_config.max_new_tokens-1:
++            break
++    return text
+diff --git a/sampling_utils.py b/sampling_utils.py
+index 6bd1f36..ccd4abd 100644
+--- a/sampling_utils.py
++++ b/sampling_utils.py
+@@ -1,10 +1,15 @@
+ import torch
+ from transformers.tokenization_utils import PreTrainedTokenizer
+ from transformers import StoppingCriteria
+-from nltk.tokenize import sent_tokenize
++import re
+ from string import punctuation
+ from itertools import groupby
+ 
++try:
++    from nltk.tokenize import sent_tokenize as _nltk_sent_tokenize
++except Exception:  # pragma: no cover - optional dependency
++    _nltk_sent_tokenize = None
++
+ MAX_TRIALS = 100
+ if torch.cuda.is_available():
+     rng = torch.Generator("cuda")
+@@ -15,6 +20,19 @@ PUNCTS = '!.?'
+ device = "cuda" if torch.cuda.is_available() else "cpu"
+ 
+ 
++def sent_tokenize(text):
++    if _nltk_sent_tokenize is not None:
++        return _nltk_sent_tokenize(text)
++    stripped = text.strip()
++    if not stripped:
++        return []
++    return [
++        segment.strip()
++        for segment in re.split(r"(?<=[.!?])\s+", stripped)
++        if segment.strip()
++    ]
++
++
+ class SentenceEndCriteria(StoppingCriteria):
+     """
+     ONLY WORK WITH BATCH SIZE 1
+diff --git a/sbert_lsh_model.py b/sbert_lsh_model.py
+index 3a2c2aa..e0a2c5a 100644
+--- a/sbert_lsh_model.py
++++ b/sbert_lsh_model.py
+@@ -1,16 +1,38 @@
+ # from sim_api import get_vec_para_repl
+-import openai
+-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_random_exponential
+-import os
+-from sentence_transformers import SentenceTransformer
+-from copy import deepcopy
+-from scipy.spatial.distance import hamming, cosine
+-from nearpy.hashes import RandomBinaryProjections
+-from transformers import BertTokenizer, BertForSequenceClassification, BertModel
++try:
++    from sentence_transformers import SentenceTransformer
++except Exception:  # pragma: no cover - optional dependency
++    SentenceTransformer = None
++from scipy.spatial.distance import cosine
+ import numpy as np
+ from typing import List, Tuple, Callable, Optional, Iterator
+ global Device
+ 
++try:
++    from nearpy.hashes import RandomBinaryProjections
++except Exception:  # pragma: no cover - optional dependency
++    class RandomBinaryProjections:
++        def __init__(self, name, projection_count, rand_seed=1234):
++            self.name = name
++            self.projection_count = projection_count
++            self.rand_seed = rand_seed
++            self.normals = None
++
++        def reset(self, dim):
++            rng = np.random.default_rng(self.rand_seed)
++            normals = rng.standard_normal((self.projection_count, dim)).astype(np.float32)
++            norms = np.linalg.norm(normals, axis=1, keepdims=True)
++            norms = np.where(norms > 0, norms, 1.0)
++            self.normals = normals / norms
++
++        def hash_vector(self, vector):
++            vector = np.asarray(vector, dtype=np.float32)
++            if self.normals is None:
++                self.reset(vector.shape[-1])
++            projections = self.normals @ vector
++            hash_str = "".join("1" if value >= 0 else "0" for value in projections.tolist())
++            return [hash_str]
++
+ def batched(iterable, n, total=None):
+     l = len(iterable)
+     if total is not None:
+@@ -83,6 +105,12 @@ class SBERTLSHModel(LSHModel):
+         self.sbert_type = sbert_type
+         self.dimension = 1024 if 'large' in self.sbert_type else 768
+ 
++        if SentenceTransformer is None:
++            raise RuntimeError(
++                "SemStamp requires `sentence-transformers`. "
++                "Install that package before instantiating SBERTLSHModel."
++            )
++
+         print(f'loading SBERT {self.sbert_type} model...')
+         # self.embedder = SentenceTransformer(f"{OPTS.sbert_type}-nli-mean-tokens")
+         # try:
+@@ -103,5 +131,5 @@ class SBERTLSHModel(LSHModel):
+ 
+     def get_embeddings(self, sents: Iterator[str]) -> np.ndarray:
+         all_embeddings = self.embedder.encode(
+-            sents, batch_size=self.batch_size)
+-        return np.stack(all_embeddings)
+\ No newline at end of file
++            list(sents), batch_size=self.batch_size, convert_to_numpy=True)
++        return np.asarray(all_embeddings, dtype=np.float32)

@@ -30,6 +30,10 @@ TEXT_BOUND_METADATA_KEYS = {
     "last_completion_token_ids",
     "pmark_sentences",
     "pmark_sentence_logs",
+    "simmark_sentences",
+    "simmark_sentence_logs",
+    "semstamp_sentences",
+    "semstamp_sentence_logs",
 }
 
 
@@ -88,10 +92,11 @@ def scoring_metadata(row: dict) -> dict:
             if key in generation_params and key not in metadata:
                 metadata[key] = generation_params[key]
 
-    attack_name = (row.get("attack_stats") or {}).get("attack_name")
-    if attack_name and attack_name != "none":
-        for key in TEXT_BOUND_METADATA_KEYS:
-            metadata.pop(key, None)
+    # Text-bound generation records are removed for every condition so that
+    # positives and negatives are scored the same way: every detector scores
+    # from (prompt, text, key) alone.
+    for key in TEXT_BOUND_METADATA_KEYS:
+        metadata.pop(key, None)
     return metadata
 
 
@@ -183,11 +188,20 @@ def main() -> None:
         tokenizer = None
         threshold = None
 
-    start_idx = len(existing_rows)
+    # Resume by identity, not by count: rows already on disk need not be a
+    # prefix of the slice (a continuation can have appended a tail), so skip
+    # every input row whose sample_index is already present. Falls back to the
+    # count-based resume only when rows carry no usable sample_index.
+    existing_ids = {r.get("sample_index") for r in existing_rows if r.get("sample_index") is not None}
+    if existing_rows and len(existing_ids) == len(existing_rows):
+        todo = [i for i, r in enumerate(input_rows) if r.get("sample_index") not in existing_ids]
+        print(f"Identity resume: {len(existing_ids)} rows present, {len(todo)} to score", flush=True)
+    else:
+        todo = list(range(len(existing_rows), len(input_rows)))
     written_rows = list(existing_rows)
     buffer: list[str] = []
 
-    for idx in range(start_idx, len(input_rows)):
+    for idx in todo:
         row = dict(input_rows[idx])
         prompt = extract_prompt(row)
         text = extract_generated_text(row)

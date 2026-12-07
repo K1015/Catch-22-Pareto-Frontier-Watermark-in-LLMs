@@ -8,6 +8,8 @@ import numpy as np
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+from common.exact_stack import resolve_model_reference
+
 
 EPS = 1e-12
 
@@ -16,14 +18,19 @@ def tokenizer_kwargs_for_model(model_name: str) -> dict:
     """Route models with tokenizer/runtime incompatibilities through safe settings."""
     lowered = str(model_name).lower()
     if "mistral" in lowered:
-        # some clusters ship a tokenizers build that cannot parse the
-        # fast Mistral tokenizer JSON reliably, so use the slow tokenizer path.
-        return {"use_fast": False}
+        # Mistral uses the slow tokenizer; legacy=True keeps its tokenization
+        # identical across transformers releases (it matches transformers 4.36).
+        return {"use_fast": False, "legacy": True}
     return {}
 
 
 def load_tokenizer_compat(model_name: str):
-    return AutoTokenizer.from_pretrained(model_name, **tokenizer_kwargs_for_model(model_name))
+    resolved_model_name = resolve_model_reference(model_name)
+    return AutoTokenizer.from_pretrained(
+        resolved_model_name,
+        local_files_only=resolved_model_name != model_name,
+        **tokenizer_kwargs_for_model(model_name),
+    )
 
 
 def _debug_log(message: str) -> None:
@@ -91,7 +98,8 @@ def cdf_index_from_u(sorted_probs: torch.Tensor, u: float) -> int:
     return min(idx, len(normalized) - 1)
 
 
-def maximin_bounds(base_probs: np.ndarray, wm_probs: np.ndarray, tv_distance: float) -> Tuple[float, float]:
+def _maximin_bounds_loop(base_probs: np.ndarray, wm_probs: np.ndarray, tv_distance: float) -> Tuple[float, float]:
+    """Reference implementation (pure-Python scan); kept for equivalence tests."""
     ratio = wm_probs / np.clip(base_probs, EPS, None)
 
     max_indices = np.argsort(-ratio)
@@ -123,6 +131,58 @@ def maximin_bounds(base_probs: np.ndarray, wm_probs: np.ndarray, tv_distance: fl
     return max(max_lr, 0.0), max(min_lr, 0.0)
 
 
+def maximin_bounds(base_probs: np.ndarray, wm_probs: np.ndarray, tv_distance: float) -> Tuple[float, float]:
+    # Vectorized form of _maximin_bounds_loop: both scans are greedy prefix
+    # accumulations in ratio order, so the per-step "current" values can be
+    # computed from cumulative sums and the stopping index found in one pass.
+    # The Python loop is O(V) per token with Python-level overhead (>8h per
+    # 500-row scoring file at V=32k); this is O(V log V) in numpy.
+    ratio = wm_probs / np.clip(base_probs, EPS, None)
+
+    order = np.argsort(-ratio)
+    q = wm_probs[order]
+    p = base_probs[order]
+    r = ratio[order]
+    cq = np.cumsum(q)
+    cp = np.cumsum(p)
+    prev_q = np.concatenate(([0.0], cq[:-1]))
+    prev_p = np.concatenate(([0.0], cp[:-1]))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        current = np.where(
+            (prev_q <= tv_distance) | (prev_p <= EPS),
+            0.0,
+            (prev_q - tv_distance) / np.maximum(prev_p, EPS),
+        )
+    stop = r < current
+    if stop.any():
+        max_lr = float(current[int(np.argmax(stop))])
+    else:
+        max_lr = 0.0 if (cq[-1] <= tv_distance or cp[-1] <= EPS) else float((cq[-1] - tv_distance) / cp[-1])
+
+    # Same sort call as the loop (not a reversal) so tie ordering matches.
+    order = np.argsort(ratio)
+    q = wm_probs[order]
+    p = base_probs[order]
+    r = ratio[order]
+    cq = np.cumsum(q)
+    cp = np.cumsum(p)
+    prev_q = np.concatenate(([0.0], cq[:-1]))
+    prev_p = np.concatenate(([0.0], cp[:-1]))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        current = np.where(
+            prev_p <= EPS,
+            np.inf,
+            (prev_q + tv_distance) / np.maximum(prev_p, EPS),
+        )
+    stop = r > current
+    if stop.any():
+        min_lr = float(current[int(np.argmax(stop))])
+    else:
+        min_lr = float("inf") if cp[-1] <= EPS else float((cq[-1] + tv_distance) / cp[-1])
+
+    return max(max_lr, 0.0), max(min_lr, 0.0)
+
+
 def maximin_log_score(base_probs: np.ndarray, wm_probs: np.ndarray, token_id: int, tv_distance: float) -> float:
     max_lr, min_lr = maximin_bounds(base_probs, wm_probs, tv_distance)
     if max_lr <= min_lr:
@@ -137,6 +197,8 @@ def load_model_and_tokenizer(
     load_in_8bit: bool = False,
     load_in_4bit: bool = True,
 ):
+    requested_model_name = model_name
+    model_name = resolve_model_reference(model_name)
     tokenizer = load_tokenizer_compat(model_name)
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
@@ -154,6 +216,7 @@ def load_model_and_tokenizer(
             device_map="auto",
             torch_dtype=torch.float16,
             low_cpu_mem_usage=True,
+            local_files_only=model_name != requested_model_name,
         )
     elif load_in_8bit:
         quantization_config = BitsAndBytesConfig(
@@ -168,6 +231,7 @@ def load_model_and_tokenizer(
             device_map="auto",
             torch_dtype=torch.float16,
             low_cpu_mem_usage=True,
+            local_files_only=model_name != requested_model_name,
         )
     else:
         model = AutoModelForCausalLM.from_pretrained(
@@ -175,6 +239,7 @@ def load_model_and_tokenizer(
             torch_dtype=torch.float16,
             device_map="auto",
             low_cpu_mem_usage=True,
+            local_files_only=model_name != requested_model_name,
         )
 
     return tokenizer, model

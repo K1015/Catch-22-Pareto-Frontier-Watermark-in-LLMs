@@ -15,7 +15,7 @@ sampling parameters for this experiment.
   `num_samples=500`.
 - **Methods (14):** `kgw`, `unigram`, `dipmark`, `hcw`, `heavywater`,
   `simplexwater`, `kuditipudi`, `semstamp`, `pmark`, `simmark`, `cgw`,
-  `gaussmark`, `dawa`, `hybrid`.
+  `gaussmark`, `dawa`, and the Hybrid row produced by `common/paper_hybrid_rule.py`.
 - **Attacks (7):** `none`, `dipper`, `opt`, `wm-removal`, `synonym`,
   `backtranslation`, `summarization`.
 - **Rendered table:** `rendered/llama2_main_table.tex` and

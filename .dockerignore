@@ -1,0 +1,10 @@
+.git
+artifacts/
+external/
+results/
+outputs/
+logs/
+hf_cache/
+env.sh
+**/__pycache__
+*.pyc

@@ -32,6 +32,7 @@ SEED="${SEED:-1234}"
 BATCH_SAVE="${BATCH_SAVE:-5}"
 AUXILIARY_MODEL="${AUXILIARY_MODEL:-}"
 RESUME="${RESUME:-0}"
+REQUIRE_HF_MODEL_REVISIONS="${REQUIRE_HF_MODEL_REVISIONS:-0}"
 
 line_no=$((START_OFFSET + TASK_ID + 1))
 METHOD="$(sed -n "${line_no}p" "$METHODS_FILE" | tr -d '[:space:]')"
@@ -61,4 +62,5 @@ cmd=(
 [[ -n "$TOP_P" ]] && cmd+=(--top-p "$TOP_P")
 [[ -n "$TOP_K" ]] && cmd+=(--top-k "$TOP_K")
 [[ "$RESUME" == "1" ]] && cmd+=(--resume)
+[[ "$REQUIRE_HF_MODEL_REVISIONS" == "1" ]] && cmd+=(--require-hf-model-revisions)
 "${cmd[@]}"

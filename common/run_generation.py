@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import sys
@@ -17,6 +18,8 @@ if __package__ is None or __package__ == "":
 
 from common.dawa_utils import load_model
 from common.dawa_watermark import Watermark
+from common.exact_stack import exact_stack_fingerprint
+from common.freeze_rate_matched_protocol import validate_existing_run_lock
 from common.io_utils import (
     extract_gold_completion,
     extract_prompt,
@@ -25,6 +28,14 @@ from common.io_utils import (
 )
 from common.manifests import load_manifest, manifest_dataset_path
 from common.method_registry import get_method_spec, list_methods, runtime_watermark_params
+from common.model_provenance import (
+    canonical_sha256,
+    compact_model_revisions,
+    file_sha256,
+    require_complete_revisions,
+    resolve_hf_model_revision,
+    validate_run_identity_fingerprint,
+)
 from common.watermark_adapters import WatermarkExperimentAdapter
 
 
@@ -56,6 +67,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--torch-dtype", default="float16", choices=["float16", "bfloat16", "float32"])
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--require-hf-model-revisions",
+        action="store_true",
+        help="Fail unless every loaded Hugging Face model resolves to one immutable commit.",
+    )
     parser.add_argument("--no-load-in-4bit", dest="load_in_4bit", action="store_false")
     parser.set_defaults(load_in_4bit=True)
     return parser.parse_args()
@@ -140,6 +156,13 @@ def main() -> None:
     manifest = load_manifest(args.manifest)
     spec = get_method_spec(args.method)
 
+    run_lock_sha256 = None
+    run_lock_rel = manifest.extras.get("run_lock_file")
+    if run_lock_rel:
+        run_lock_path = (manifest.manifest_path.parent / str(run_lock_rel)).resolve()
+        validate_existing_run_lock(Path(__file__).resolve().parents[1], run_lock_path)
+        run_lock_sha256 = hashlib.sha256(run_lock_path.read_bytes()).hexdigest()
+
     model_name = args.model_name or manifest.model_name
     input_path = Path(args.input_file) if args.input_file else manifest_dataset_path(manifest)
     if input_path is None:
@@ -162,7 +185,8 @@ def main() -> None:
     rows = input_rows[start_index:stop_index]
 
     existing_rows: list[dict] = []
-    if args.resume and output_path.exists():
+    resume_existing_output = bool(args.resume and output_path.exists())
+    if resume_existing_output:
         existing_rows = read_jsonl(output_path)
         print(f"Resuming from {len(existing_rows)} rows in {output_path}")
     elif output_path.exists():
@@ -181,6 +205,23 @@ def main() -> None:
         )
         adapter = None
         threshold = float(dawa_kwargs.get("alpha", 0.2))
+        model_provenance = {
+            "source_model": resolve_hf_model_revision(
+                model_name,
+                watermark.watermark_model,
+                watermark.watermark_tokenizer,
+                require_immutable=args.require_hf_model_revisions,
+                role="source model",
+            ),
+            "auxiliary_model": resolve_hf_model_revision(
+                args.auxiliary_model or model_name,
+                watermark.auxiliary_model,
+                watermark.auxiliary_tokenizer,
+                require_immutable=args.require_hf_model_revisions,
+                role="DAWA auxiliary model",
+            ),
+        }
+        effective_watermark_params = runtime_watermark_params(spec)
     else:
         adapter = WatermarkExperimentAdapter(
             method=spec.method,
@@ -194,6 +235,75 @@ def main() -> None:
         watermark = None
         tokenizer = None
         threshold = None
+        model_provenance = {
+            "source_model": resolve_hf_model_revision(
+                model_name,
+                adapter.model,
+                adapter.tokenizer,
+                require_immutable=args.require_hf_model_revisions,
+                role="source model",
+            )
+        }
+        effective_watermark_params = runtime_watermark_params(spec)
+        effective_watermark_params.update(getattr(adapter, "method_kwargs", {}))
+
+    if args.require_hf_model_revisions:
+        required_roles = ["source_model"]
+        if spec.engine == "dawa":
+            required_roles.append("auxiliary_model")
+        require_complete_revisions(model_provenance, required_roles)
+    model_revisions = compact_model_revisions(model_provenance)
+
+    run_identity = {
+        "schema_version": "generation_run_identity_v1",
+        "manifest_sha256": file_sha256(args.manifest),
+        "protocol_id": manifest.extras.get("protocol_id"),
+        "protocol_lock_sha256": manifest.extras.get("protocol_lock_sha256"),
+        "run_lock_sha256": run_lock_sha256,
+        "input_file_sha256": file_sha256(input_path),
+        "method": spec.method,
+        "preset": spec.preset,
+        "family": spec.family,
+        "engine": spec.engine,
+        "model_name": model_name,
+        "auxiliary_model": args.auxiliary_model or model_name if spec.engine == "dawa" else None,
+        "model_provenance": model_provenance,
+        "exact_stack_sha256": exact_stack_fingerprint(),
+        "start_index": start_index,
+        "num_samples": len(rows),
+        "seed": args.seed,
+        "generation_params": {
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+            "top_p": top_p,
+            "top_k": top_k,
+        },
+        "watermark_params": effective_watermark_params,
+        "torch_dtype": args.torch_dtype,
+        "load_in_4bit": bool(args.load_in_4bit and manifest.load_in_4bit),
+        "strict_hf_model_revisions": bool(args.require_hf_model_revisions),
+    }
+    run_fingerprint = canonical_sha256(run_identity)
+    run_identity["run_fingerprint"] = run_fingerprint
+    run_metadata_path = output_path.with_name(output_path.name + ".run.json")
+
+    if resume_existing_output:
+        if run_metadata_path.is_file():
+            prior_identity = json.loads(run_metadata_path.read_text(encoding="utf-8"))
+            validate_run_identity_fingerprint(
+                prior_identity,
+                run_fingerprint,
+                label="Generation",
+            )
+        else:
+            raise RuntimeError(
+                f"Refusing to resume generation output without run identity {run_metadata_path}."
+            )
+    else:
+        run_metadata_path.write_text(
+            json.dumps(run_identity, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
     start_idx = len(existing_rows)
     written_rows = list(existing_rows)
@@ -240,9 +350,7 @@ def main() -> None:
             avg_top1_prob = generated.avg_top1_prob
             generated_text_value = generated.text
 
-        watermark_params = runtime_watermark_params(spec)
-        if adapter is not None:
-            watermark_params.update(getattr(adapter, "method_kwargs", {}))
+        watermark_params = dict(effective_watermark_params)
 
         row = {
             "sample_index": start_index + idx,
@@ -254,6 +362,9 @@ def main() -> None:
             "family": spec.family,
             "display_name": spec.display_name,
             "model_name": model_name,
+            "model_revision": model_revisions.get("source_model"),
+            "model_revisions": model_revisions,
+            "generation_run_fingerprint": run_fingerprint,
             "generation_seed": sample_seed,
             "generation_params": {
                 "max_new_tokens": max_new_tokens,
@@ -267,6 +378,49 @@ def main() -> None:
             "avg_base_top1_prob": avg_top1_prob,
             "detection_stats": detection,
         }
+        protocol_id = manifest.extras.get("protocol_id")
+        protocol_lock_sha256 = manifest.extras.get("protocol_lock_sha256")
+        if protocol_id:
+            row["protocol_id"] = str(protocol_id)
+            row["protocol_sample_id"] = str(
+                sample.get("protocol_sample_id")
+                or sample.get("source_q_id")
+                or sample.get("q_id")
+                or f"source-index-{start_index + idx}"
+            )
+            row["protocol_split"] = str(
+                sample.get("protocol_split")
+                or sample.get("split")
+                or manifest.extras.get("split_name")
+                or manifest.extras.get("split_role")
+                or "unspecified"
+            )
+        if protocol_lock_sha256:
+            row["protocol_lock_sha256"] = str(protocol_lock_sha256)
+        if run_lock_sha256:
+            row["run_lock_sha256"] = run_lock_sha256
+        row["prompt_sha256"] = str(
+            sample.get("prompt_sha256")
+            or hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        )
+        for metadata_key in (
+            "protocol_sample_id",
+            "protocol_split",
+            "protocol_index",
+            "source_row_index",
+            "q_id",
+            "category",
+            "source_dataset_sha256",
+        ):
+            if metadata_key in sample:
+                row[metadata_key] = sample[metadata_key]
+        if sample.get("lfqa_v2_protocol"):
+            row["protocol_sample_id"] = str(sample.get("source_q_id") or sample["q_id"])
+            row["protocol_split"] = str(sample["split"])
+            row["protocol_index"] = int(sample["split_index"])
+            row["source_row_index"] = int(sample["source_index"])
+            row["source_dataset_sha256"] = str(sample["source_file_sha256"])
+            row["source_row_sha256"] = str(sample["source_row_sha256"])
         buffer.append(json.dumps(row))
         written_rows.append(row)
 
@@ -299,6 +453,12 @@ def main() -> None:
         "top_k": top_k,
         "seed": args.seed,
         "load_in_4bit": args.load_in_4bit and manifest.load_in_4bit,
+        "run_lock_sha256": run_lock_sha256,
+        "model_provenance": model_provenance,
+        "exact_stack_sha256": exact_stack_fingerprint(),
+        "strict_hf_model_revisions": bool(args.require_hf_model_revisions),
+        "run_identity_file": str(run_metadata_path),
+        "run_fingerprint": run_fingerprint,
     }
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))

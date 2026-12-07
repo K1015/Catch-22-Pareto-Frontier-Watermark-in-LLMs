@@ -1,0 +1,24 @@
+# CPU image: unit tests, re-evaluation of the shipped scored rows, the hybrid experiment
+# and the tables. No GPU, no model weights; needs only the two tokenizers (mounted cache).
+#   docker build -f docker/Dockerfile.cpu -t catch22:cpu .
+#   docker run --rm -v $PWD/artifacts/results:/data/results -v $PWD/artifacts/hf_cache:/hf_cache \
+#     -v $PWD/reports:/opt/catch22/reports catch22:cpu all
+FROM python:3.11.7-slim
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+COPY docker/requirements.lock.txt /tmp/requirements.lock.txt
+RUN pip install -r /tmp/requirements.lock.txt \
+    && python -c "import torch, transformers, tokenizers, sentence_transformers; print(torch.__version__, transformers.__version__, tokenizers.__version__, sentence_transformers.__version__)"
+ENV NLTK_DATA=/usr/local/share/nltk_data
+RUN python -c "import nltk; [nltk.download(r, download_dir='/usr/local/share/nltk_data', quiet=True) for r in ('punkt', 'punkt_tab', 'wordnet', 'omw-1.4')]"
+WORKDIR /opt/catch22
+COPY . /opt/catch22
+RUN CATCH22_EXTERNAL_DIR=/opt/catch22/external bash scripts/fetch_external.sh \
+    && chmod -R a+rX /opt/catch22
+ENV CATCH22_ROOT=/opt/catch22 CATCH22_EXTERNAL_DIR=/opt/catch22/external CATCH22_HF_CACHE=/hf_cache \
+    CATCH22_RESULTS_DIR=/data/results HF_HOME=/hf_cache HF_HUB_CACHE=/hf_cache HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 PYTHONPATH=/opt/catch22
+ENTRYPOINT ["/opt/catch22/docker/entrypoint.sh"]
+CMD ["help"]

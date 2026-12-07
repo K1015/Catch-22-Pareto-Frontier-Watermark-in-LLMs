@@ -371,8 +371,8 @@ def main():
     
     config = {
         "model_name": "meta-llama/Llama-2-7b-hf",
-        "input_file": "./data/LFQA/inputs.jsonl",
-        "output_dir": "./data/LFQA/",
+        "input_file": "./data/lfqa/inputs.jsonl",
+        "output_dir": "./data/lfqa/",
         "num_samples": 500,
         "max_new_tokens": 300,
         "generation_method": "sampling",  # or "greedy"

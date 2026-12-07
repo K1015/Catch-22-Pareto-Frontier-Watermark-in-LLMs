@@ -108,13 +108,71 @@ def _render_tex(manifest, rows: list[dict]) -> str:
             tpr = summary.get("tpr_at_1_fpr") if summary else None
             z_val = None
             if summary:
-                z_val = summary.get(
-                    "table_keyless_z_mean_standardized",
-                    summary.get(
-                        "external_keyless_z",
-                        summary.get("table_keyless_z", summary.get("external_keyless_condition_z")),
-                    ),
-                )
+                if manifest.extras.get("require_complete_table", False) and (auc is None or tpr is None):
+                    raise ValueError(f"{row['method']}/{attack} is missing AUROC or TPR.")
+                required_version = manifest.extras.get("keyless_metric_version")
+                if required_version:
+                    actual_version = summary.get("table_keyless_z_metric_version")
+                    if actual_version != required_version:
+                        raise ValueError(
+                            f"{row['method']}/{attack} uses keyless metric {actual_version!r}; "
+                            f"expected {required_version!r}."
+                        )
+                    if "table_keyless_z_selected" not in summary:
+                        raise ValueError(f"{row['method']}/{attack} is missing table_keyless_z_selected.")
+                    if not summary.get("disjoint_calibration_required"):
+                        raise ValueError(f"{row['method']}/{attack} did not enforce disjoint calibration.")
+                    if not summary.get("protocol_sample_ids_required"):
+                        raise ValueError(f"{row['method']}/{attack} did not enforce protocol sample IDs.")
+                    if int(summary.get("num_positive", -1)) != manifest.num_samples:
+                        raise ValueError(
+                            f"{row['method']}/{attack} has {summary.get('num_positive')!r} positive "
+                            f"rows; expected {manifest.num_samples}."
+                        )
+                    if int(summary.get("num_negative", -1)) != manifest.num_samples:
+                        raise ValueError(
+                            f"{row['method']}/{attack} has {summary.get('num_negative')!r} negative "
+                            f"rows; expected {manifest.num_samples}."
+                        )
+                    expected_tests = int(manifest.extras.get("multiplicity_tests", 1))
+                    if int(summary.get("multiplicity_tests", -1)) != expected_tests:
+                        raise ValueError(
+                            f"{row['method']}/{attack} used multiplicity={summary.get('multiplicity_tests')!r}; "
+                            f"expected {expected_tests}."
+                        )
+                    metric = summary.get("keyless_metric")
+                    if not isinstance(metric, dict):
+                        raise ValueError(
+                            f"{row['method']}/{attack} is missing the versioned keyless metric payload."
+                        )
+                    expected_null = int(
+                        manifest.extras.get("keyless_null_num_samples", manifest.num_samples)
+                    )
+                    if int(metric.get("num_eval_pairs", -1)) != manifest.num_samples:
+                        raise ValueError(f"{row['method']}/{attack} has the wrong evaluation pair count.")
+                    if int(metric.get("num_null_pairs", -1)) != expected_null:
+                        raise ValueError(f"{row['method']}/{attack} has the wrong null pair count.")
+                    if manifest.extras.get("keyless_z_display", "signed") == "absolute":
+                        z_val = metric.get("abs_z")
+                        if z_val is None:
+                            raise ValueError(
+                                f"{row['method']}/{attack} is missing absolute attack-conditioned z."
+                            )
+                    else:
+                        z_val = summary["table_keyless_z_selected"]
+                else:
+                    z_val = summary.get(
+                        "table_keyless_z_selected",
+                        summary.get(
+                            "table_keyless_z_mean_standardized",
+                            summary.get(
+                                "external_keyless_z",
+                                summary.get("table_keyless_z", summary.get("external_keyless_condition_z")),
+                            ),
+                        ),
+                    )
+            elif manifest.extras.get("require_complete_table", False):
+                raise FileNotFoundError(f"Missing evaluation summary for {row['method']}/{attack}.")
             cells.extend(
                 [
                     _format_cell(auc),
@@ -144,11 +202,12 @@ def main() -> None:
     output_json = Path(args.output_json).resolve() if args.output_json else (manifest.manifest_path.parent / manifest.table.output_json)
 
     rows = _method_condition_rows(manifest, results_root)
-    output_json.parent.mkdir(parents=True, exist_ok=True)
-    output_json.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-
+    # Validate and materialize the TeX in memory before touching either output;
+    # a failed strict-table gate must not leave a fresh JSON beside stale TeX.
     tex = _render_tex(manifest, rows)
+    output_json.parent.mkdir(parents=True, exist_ok=True)
     output_tex.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(rows, indent=2), encoding="utf-8")
     output_tex.write_text(tex, encoding="utf-8")
 
     print(json.dumps({"rows": len(rows), "output_tex": str(output_tex), "output_json": str(output_json)}, indent=2))

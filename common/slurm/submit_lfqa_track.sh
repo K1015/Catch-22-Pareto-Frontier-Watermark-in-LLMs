@@ -2,9 +2,6 @@
 set -euo pipefail
 
 ROOT="${CATCH22_ROOT:?source env.sh first}"
-GPU_PARTITION="${CATCH22_SLURM_GPU_PARTITION:-gpu}"
-GPU_SHORT_PARTITION="${CATCH22_SLURM_GPU_SHORT_PARTITION:-gpu}"
-CPU_PARTITION="${CATCH22_SLURM_CPU_PARTITION:-short}"
 MANIFEST_REL="${MANIFEST_REL:?MANIFEST_REL is required}"
 MANIFEST="$ROOT/$MANIFEST_REL"
 LOG_ROOT="$ROOT/logs"
@@ -14,7 +11,7 @@ mkdir -p "$LOG_ROOT"
 source "$ROOT/common/slurm/slurm_queue_lib.sh"
 
 MODEL_NAME="${MODEL_NAME:-}"
-CONDA_ENV_NAME="${CONDA_ENV_NAME:-${CATCH22_CONDA_ENV:-catch22}}"
+CONDA_ENV_NAME="${CONDA_ENV_NAME:-base}"
 NUM_SAMPLES="${NUM_SAMPLES:-}"
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-}"
 TEMPERATURE="${TEMPERATURE:-}"
@@ -23,7 +20,7 @@ TOP_K="${TOP_K:-}"
 SEED="${SEED:-1234}"
 BATCH_SAVE="${BATCH_SAVE:-5}"
 PREFLIGHT_NUM_SAMPLES="${PREFLIGHT_NUM_SAMPLES:-5}"
-HF_CACHE="${HF_CACHE:-${CATCH22_HF_CACHE}}"
+HF_CACHE="${HF_CACHE:-${CATCH22_HF_CACHE:-$ROOT/hf_cache}}"
 OPT_MODEL="${OPT_MODEL:-facebook/opt-2.7b}"
 BART_MODEL="${BART_MODEL:-facebook/bart-large-cnn}"
 DIPPER_MODEL="${DIPPER_MODEL:-kalpeshk2011/dipper-paraphraser-xxl}"
@@ -54,8 +51,7 @@ submit_job() {
   local export_args="$4"
   local script_path="$5"
 
-  local cmd=(sbatch --parsable --partition="$partition")
-  [[ -n "${CATCH22_SLURM_ACCOUNT:-}" ]] && cmd+=(--account="${CATCH22_SLURM_ACCOUNT}")
+  local cmd=(sbatch --parsable)
   [[ -n "$dependency" ]] && cmd+=(--dependency="$dependency")
   cmd+=(--export="$export_args" "$script_path")
   submit_with_headroom "$partition" "$cap" "${cmd[@]}"
@@ -70,13 +66,13 @@ split_csv() {
 }
 
 stage_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},HF_CACHE=${HF_CACHE},OUTPUT_JSON=${RESULTS_ROOT}/asset_stage_summary.json"
-stage_job="$(submit_job "$CPU_PARTITION" "$(short_partition_cap)" "" "$stage_export" "$STAGE_SCRIPT")"
+stage_job="$(submit_job "short" "$(short_partition_cap)" "" "$stage_export" "$STAGE_SCRIPT")"
 echo "Submitted asset staging: $stage_job"
 
 preflight_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},OUTPUT_JSON=${RESULTS_ROOT}/preflight_check.json,NUM_SAMPLES=${PREFLIGHT_NUM_SAMPLES},METHODS=${METHODS_CSV}"
 [[ -n "$MODEL_NAME" ]] && preflight_export+=",MODEL_NAME=${MODEL_NAME}"
 [[ -n "$MAX_NEW_TOKENS" ]] && preflight_export+=",MAX_NEW_TOKENS=${MAX_NEW_TOKENS}"
-preflight_job="$(submit_job "$GPU_SHORT_PARTITION" "$(gpu_short_partition_cap)" "afterok:${stage_job}" "$preflight_export" "$PREFLIGHT_SCRIPT")"
+preflight_job="$(submit_job "gpu-short" "$(gpu_short_partition_cap)" "afterok:${stage_job}" "$preflight_export" "$PREFLIGHT_SCRIPT")"
 echo "Submitted preflight check: $preflight_job"
 
 vanilla_raw="$RESULTS_ROOT/vanilla/raw/clean.jsonl"
@@ -88,7 +84,7 @@ vanilla_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MAN
 [[ -n "$TEMPERATURE" ]] && vanilla_export+=",TEMPERATURE=${TEMPERATURE}"
 [[ -n "$TOP_P" ]] && vanilla_export+=",TOP_P=${TOP_P}"
 [[ -n "$TOP_K" ]] && vanilla_export+=",TOP_K=${TOP_K}"
-vanilla_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "afterok:${preflight_job}" "$vanilla_export" "$GENERATE_SCRIPT")"
+vanilla_job="$(submit_job "gpu" "$(gpu_partition_cap)" "afterok:${preflight_job}" "$vanilla_export" "$GENERATE_SCRIPT")"
 echo "Submitted vanilla generation: $vanilla_job"
 
 split_csv "$METHODS_CSV"
@@ -110,18 +106,18 @@ for method in "${methods[@]}"; do
   [[ -n "$TEMPERATURE" ]] && gen_export+=",TEMPERATURE=${TEMPERATURE}"
   [[ -n "$TOP_P" ]] && gen_export+=",TOP_P=${TOP_P}"
   [[ -n "$TOP_K" ]] && gen_export+=",TOP_K=${TOP_K}"
-  clean_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "afterok:${preflight_job}" "$gen_export" "$GENERATE_SCRIPT")"
+  clean_job="$(submit_job "gpu" "$(gpu_partition_cap)" "afterok:${preflight_job}" "$gen_export" "$GENERATE_SCRIPT")"
   echo "Submitted ${method} generation: $clean_job"
 
   none_scored_dir="$RESULTS_ROOT/$method/scored/none"
   none_score_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},METHOD=${method},INPUT_FILE=${clean_raw},OUTPUT_FILE=${none_scored_dir}/positive_scored.jsonl,SUMMARY_FILE=${none_scored_dir}/positive_summary.json,SEED=${SEED}"
   [[ -n "$MODEL_NAME" ]] && none_score_export+=",MODEL_NAME=${MODEL_NAME}"
-  none_positive_score_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "$(join_afterok "$clean_job")" "$none_score_export" "$SCORE_SCRIPT")"
+  none_positive_score_job="$(submit_job "gpu" "$(gpu_partition_cap)" "$(join_afterok "$clean_job")" "$none_score_export" "$SCORE_SCRIPT")"
   none_neg_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},METHOD=${method},INPUT_FILE=${vanilla_raw},OUTPUT_FILE=${none_scored_dir}/negative_scored.jsonl,SUMMARY_FILE=${none_scored_dir}/negative_summary.json,SEED=${SEED}"
   [[ -n "$MODEL_NAME" ]] && none_neg_export+=",MODEL_NAME=${MODEL_NAME}"
-  none_negative_score_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "$(join_afterok "$vanilla_job")" "$none_neg_export" "$SCORE_SCRIPT")"
+  none_negative_score_job="$(submit_job "gpu" "$(gpu_partition_cap)" "$(join_afterok "$vanilla_job")" "$none_neg_export" "$SCORE_SCRIPT")"
   none_eval_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},POSITIVE_FILE=${none_scored_dir}/positive_scored.jsonl,NEGATIVE_FILE=${none_scored_dir}/negative_scored.jsonl,CALIBRATION_FILE=${vanilla_raw},TOKENIZER_MODEL=${MODEL_NAME:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["model_name"])' "$MANIFEST")},OUTPUT_JSON=${RESULTS_ROOT}/${method}/evaluations/none.json,CONDITION_LABEL=none"
-  none_eval_job="$(submit_job "$CPU_PARTITION" "$(short_partition_cap)" "$(join_afterok "$none_positive_score_job" "$none_negative_score_job")" "$none_eval_export" "$EVAL_SCRIPT")"
+  none_eval_job="$(submit_job "short" "$(short_partition_cap)" "$(join_afterok "$none_positive_score_job" "$none_negative_score_job")" "$none_eval_export" "$EVAL_SCRIPT")"
   render_deps+=("$none_eval_job")
 
   for attack in "${attacks[@]}"; do
@@ -137,7 +133,7 @@ for method in "${methods[@]}"; do
     forward_model=""
     backward_model=""
     attack_script="$ATTACK_GPU_SCRIPT"
-    attack_partition="$GPU_PARTITION"
+    attack_partition="gpu"
     attack_cap="$(gpu_partition_cap)"
     case "$attack" in
       dipper)
@@ -150,15 +146,12 @@ for method in "${methods[@]}"; do
         attack_model="$BART_MODEL"
         ;;
       backtranslation)
-        attack_script="$ATTACK_SHORT_SCRIPT"
-        attack_partition="$CPU_PARTITION"
-        attack_cap="$(short_partition_cap)"
         forward_model="$BT_FORWARD_MODEL"
         backward_model="$BT_BACKWARD_MODEL"
         ;;
       synonym|span-synonym)
         attack_script="$ATTACK_SHORT_SCRIPT"
-        attack_partition="$CPU_PARTITION"
+        attack_partition="short"
         attack_cap="$(short_partition_cap)"
         ;;
     esac
@@ -181,16 +174,16 @@ for method in "${methods[@]}"; do
     positive_score_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},METHOD=${method},INPUT_FILE=${positive_attacked},OUTPUT_FILE=${scored_dir}/positive_scored.jsonl,SUMMARY_FILE=${scored_dir}/positive_summary.json,SEED=${SEED}"
     negative_score_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},METHOD=${method},INPUT_FILE=${negative_attacked},OUTPUT_FILE=${scored_dir}/negative_scored.jsonl,SUMMARY_FILE=${scored_dir}/negative_summary.json,SEED=${SEED}"
     [[ -n "$MODEL_NAME" ]] && positive_score_export+=",MODEL_NAME=${MODEL_NAME}" && negative_score_export+=",MODEL_NAME=${MODEL_NAME}"
-    positive_score_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "$(join_afterok "$positive_attack_job")" "$positive_score_export" "$SCORE_SCRIPT")"
-    negative_score_job="$(submit_job "$GPU_PARTITION" "$(gpu_partition_cap)" "$(join_afterok "$negative_attack_job")" "$negative_score_export" "$SCORE_SCRIPT")"
+    positive_score_job="$(submit_job "gpu" "$(gpu_partition_cap)" "$(join_afterok "$positive_attack_job")" "$positive_score_export" "$SCORE_SCRIPT")"
+    negative_score_job="$(submit_job "gpu" "$(gpu_partition_cap)" "$(join_afterok "$negative_attack_job")" "$negative_score_export" "$SCORE_SCRIPT")"
 
     eval_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},POSITIVE_FILE=${scored_dir}/positive_scored.jsonl,NEGATIVE_FILE=${scored_dir}/negative_scored.jsonl,CALIBRATION_FILE=${vanilla_raw},TOKENIZER_MODEL=${MODEL_NAME:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["model_name"])' "$MANIFEST")},OUTPUT_JSON=${RESULTS_ROOT}/${method}/evaluations/${attack}.json,CONDITION_LABEL=${attack}"
-    eval_job="$(submit_job "$CPU_PARTITION" "$(short_partition_cap)" "$(join_afterok "$positive_score_job" "$negative_score_job")" "$eval_export" "$EVAL_SCRIPT")"
+    eval_job="$(submit_job "short" "$(short_partition_cap)" "$(join_afterok "$positive_score_job" "$negative_score_job")" "$eval_export" "$EVAL_SCRIPT")"
     render_deps+=("$eval_job")
   done
 done
 
 render_export="ALL,ROOT=${ROOT},CONDA_ENV_NAME=${CONDA_ENV_NAME},MANIFEST=${MANIFEST},RESULTS_ROOT=${RESULTS_ROOT}"
-render_job="$(submit_job "$CPU_PARTITION" "$(short_partition_cap)" "$(join_afterok "${render_deps[@]}")" "$render_export" "$RENDER_SCRIPT")"
+render_job="$(submit_job "short" "$(short_partition_cap)" "$(join_afterok "${render_deps[@]}")" "$render_export" "$RENDER_SCRIPT")"
 echo "Submitted final render: $render_job"
 echo "All LFQA jobs submitted for $MANIFEST_REL"

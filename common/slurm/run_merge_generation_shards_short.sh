@@ -18,6 +18,8 @@ OUTPUT_FILE="${OUTPUT_FILE:?OUTPUT_FILE is required}"
 SUMMARY_FILE="${SUMMARY_FILE:?SUMMARY_FILE is required}"
 SHARD_GLOB="${SHARD_GLOB:-clean_*.jsonl}"
 EXPECTED_TOTAL="${EXPECTED_TOTAL:-}"
+EXPECTED_IDS_FILE="${EXPECTED_IDS_FILE:-}"
+REQUIRE_PROTOCOL_SAMPLE_IDS="${REQUIRE_PROTOCOL_SAMPLE_IDS:-0}"
 
 mapfile -d '' shard_files < <(find "$SHARDS_DIR" -maxdepth 1 -type f -name "$SHARD_GLOB" -print0 | sort -z -V)
 if ((${#shard_files[@]} == 0)); then
@@ -33,5 +35,11 @@ cmd=(
 )
 if [[ -n "$EXPECTED_TOTAL" ]]; then
   cmd+=(--expected-total "$EXPECTED_TOTAL")
+fi
+if [[ -n "$EXPECTED_IDS_FILE" ]]; then
+  cmd+=(--expected-ids-file "$EXPECTED_IDS_FILE")
+fi
+if [[ "$REQUIRE_PROTOCOL_SAMPLE_IDS" == "1" ]]; then
+  cmd+=(--require-protocol-sample-ids)
 fi
 "${cmd[@]}"

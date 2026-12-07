@@ -10,6 +10,8 @@ of macros and their defaults.
 
 ## Contents
 
+- [`hybrid_replay.md`](hybrid_replay.md) — result-bundle verification and CPU
+  Docker replay of all 24 prepared hybrid selections and their result reports.
 - [`reproduce_lfqa.md`](reproduce_lfqa.md) — reproduction of the Llama-2-7B main
   table and the Mistral-7B appendix table. Covers manifest validation, the
   one-command per-track submission, and the stage-by-stage commands

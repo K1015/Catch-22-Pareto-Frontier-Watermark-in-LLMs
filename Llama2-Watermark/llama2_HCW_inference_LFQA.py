@@ -59,8 +59,20 @@ class UnbiasedWatermark:
         self.preserve_context_history = preserve_context_history
         self.context_history: set[str] = set()
 
+    DEFAULT_KEY_ID = "catch22-hcw-key-v1"
+
     def _generate_key(self) -> str:
-        return "".join(str(np.random.randint(0, 2)) for _ in range(1024))
+        # The default key is derived from a fixed constant via SHA-256, so the
+        # generation and scoring processes share it independently of RNG state.
+        import hashlib
+
+        bits: List[str] = []
+        counter = 0
+        while len(bits) < 1024:
+            digest = hashlib.sha256(f"{self.DEFAULT_KEY_ID}:{counter}".encode("utf-8")).digest()
+            bits.extend(str((byte >> shift) & 1) for byte in digest for shift in range(8))
+            counter += 1
+        return "".join(bits[:1024])
 
     def reset_history(self) -> None:
         self.context_history = set()
@@ -177,7 +189,15 @@ class Llama2HuLFQA:
         self.load_in_8bit = load_in_8bit
         self.load_in_4bit = load_in_4bit if not load_in_8bit else False
         self.method = method
-        self.detection_config = detection_config or HuDetectionConfig()
+        # Default detector: maximin LLR over a total-variation ball, which
+        # tolerates edited tokens; overridable via HCW_DETECTOR_TYPE and
+        # HCW_TV_DISTANCE as in the hcw-v2 path.
+        if detection_config is None:
+            detection_config = HuDetectionConfig(
+                detector_type=os.environ.get("HCW_DETECTOR_TYPE", "maximin_llr"),
+                tv_distance=float(os.environ.get("HCW_TV_DISTANCE", "0.1")),
+            )
+        self.detection_config = detection_config
         self.last_completion_token_ids: List[int] = []
         self.last_generation_metadata: Dict[str, object] = {}
 
@@ -270,7 +290,10 @@ class Llama2HuLFQA:
             "reweighted_steps": reweighted_steps,
             "skipped_repeated_contexts": skipped_repeats,
             "detector_type": self.detection_config.detector_type,
+            "tv_distance": float(self.detection_config.tv_distance),
             "preserve_context_history": self.watermark.preserve_context_history,
+            "hcw_watermark_key_id": UnbiasedWatermark.DEFAULT_KEY_ID,
+            "hcw_watermark_key_sha256": __import__("hashlib").sha256(self.watermark.key.encode("utf-8")).hexdigest(),
         }
         _debug_log(f"[HCW] completion_tokens={len(completion_ids)} text_chars={len(text)}")
         return text
@@ -478,8 +501,8 @@ class Llama2HuLFQA:
 def main() -> None:
     config = {
         "model_name": "meta-llama/Llama-2-7b-hf",
-        "input_file": "./data/LFQA/inputs.jsonl",
-        "output_dir": "./data/LFQA/",
+        "input_file": "./data/lfqa/inputs.jsonl",
+        "output_dir": "./data/lfqa/",
         "num_samples": 5,
         "max_new_tokens": 300,
         "method": "delta",

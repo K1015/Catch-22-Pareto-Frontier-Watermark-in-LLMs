@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import hashlib
 import json
 import math
 import random
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
+from scipy import special, stats
 from sklearn.metrics import roc_auc_score, roc_curve
 
 
@@ -40,6 +42,39 @@ def append_jsonl(path: str | Path, rows: Sequence[dict]) -> None:
     with open(path, "a") as handle:
         for row in rows:
             handle.write(json.dumps(row) + "\n")
+
+
+def validate_protocol_sample_ids(
+    rows: Sequence[dict],
+    *,
+    expected_rows: Sequence[dict] | None = None,
+) -> list[str]:
+    """Validate unique protocol IDs and optionally an exact expected ID set."""
+
+    missing = [index for index, row in enumerate(rows) if "protocol_sample_id" not in row]
+    if missing:
+        raise ValueError(f"Missing protocol_sample_id at row indices {missing[:5]}.")
+    identifiers = [str(row["protocol_sample_id"]) for row in rows]
+    if len(set(identifiers)) != len(identifiers):
+        duplicates = sorted(identifier for identifier, count in Counter(identifiers).items() if count > 1)
+        raise ValueError(f"Duplicate protocol_sample_id values: {duplicates[:5]}")
+
+    if expected_rows is not None:
+        expected_missing = [index for index, row in enumerate(expected_rows) if "protocol_sample_id" not in row]
+        if expected_missing:
+            raise ValueError(f"Expected rows are missing protocol_sample_id at indices {expected_missing[:5]}.")
+        expected_identifiers = [str(row["protocol_sample_id"]) for row in expected_rows]
+        if len(set(expected_identifiers)) != len(expected_identifiers):
+            raise ValueError("Expected rows contain duplicate protocol_sample_id values.")
+        actual_set = set(identifiers)
+        expected_set = set(expected_identifiers)
+        if actual_set != expected_set:
+            raise ValueError(
+                "Merged protocol IDs do not match the expected split: "
+                f"missing={sorted(expected_set - actual_set)[:5]}, "
+                f"unexpected={sorted(actual_set - expected_set)[:5]}"
+            )
+    return identifiers
 
 
 def write_csv_row(path: str | Path, row: dict) -> None:
@@ -179,6 +214,13 @@ def mean_confidence_interval(values: Sequence[float]) -> tuple[float, float]:
 
 
 def compute_auroc_tpr(positive_scores: Sequence[float], negative_scores: Sequence[float], target_fpr: float = 0.01) -> tuple[float, float]:
+    """Return the historical paper-facing AUROC and TPR point estimates.
+
+    Keep this definition stable: TPR is the largest empirical ROC TPR whose
+    empirical FPR does not exceed ``target_fpr``.  Uncertainty helpers below
+    call this function rather than replacing or smoothing the point estimate.
+    """
+
     labels = np.array([1] * len(positive_scores) + [0] * len(negative_scores), dtype=int)
     scores = np.array(list(positive_scores) + list(negative_scores), dtype=float)
     auc = float(roc_auc_score(labels, scores))
@@ -186,6 +228,187 @@ def compute_auroc_tpr(positive_scores: Sequence[float], negative_scores: Sequenc
     eligible = tpr[fpr <= target_fpr]
     best_tpr = float(np.max(eligible)) if len(eligible) else 0.0
     return auc, best_tpr
+
+
+def exact_binomial_interval(
+    successes: int,
+    trials: int,
+    *,
+    confidence_level: float = 0.95,
+) -> tuple[float, float]:
+    """Return a two-sided Clopper-Pearson interval for a binomial rate."""
+
+    if trials <= 0:
+        raise ValueError("trials must be positive.")
+    if successes < 0 or successes > trials:
+        raise ValueError("successes must be between zero and trials.")
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between zero and one.")
+
+    alpha = 1.0 - confidence_level
+    lower = (
+        0.0
+        if successes == 0
+        else float(stats.beta.ppf(alpha / 2.0, successes, trials - successes + 1))
+    )
+    upper = (
+        1.0
+        if successes == trials
+        else float(stats.beta.ppf(1.0 - alpha / 2.0, successes + 1, trials - successes))
+    )
+    return lower, upper
+
+
+def compute_roc_operating_point(
+    positive_scores: Sequence[float],
+    negative_scores: Sequence[float],
+    *,
+    target_fpr: float = 0.01,
+    confidence_level: float = 0.95,
+) -> dict[str, float | int | str]:
+    """Describe the empirical ROC point underlying ``compute_auroc_tpr``.
+
+    When several thresholds have the same best eligible TPR, the threshold
+    with the lowest achieved FPR is retained.  The exact binomial intervals
+    are conditional on this empirically selected threshold; they do not undo
+    the same-sample threshold-selection uncertainty.
+    """
+
+    if len(positive_scores) == 0 or len(negative_scores) == 0:
+        raise ValueError("positive_scores and negative_scores must both be non-empty.")
+    if not 0.0 <= target_fpr <= 1.0:
+        raise ValueError("target_fpr must be between zero and one.")
+
+    positive = np.asarray(positive_scores, dtype=float)
+    negative = np.asarray(negative_scores, dtype=float)
+    if not np.all(np.isfinite(positive)) or not np.all(np.isfinite(negative)):
+        raise ValueError("ROC scores must be finite.")
+
+    labels = np.concatenate(
+        [np.ones(len(positive), dtype=int), np.zeros(len(negative), dtype=int)]
+    )
+    scores = np.concatenate([positive, negative])
+    auroc = float(roc_auc_score(labels, scores))
+    false_positive_rates, true_positive_rates, thresholds = roc_curve(labels, scores)
+    eligible_indices = np.flatnonzero(false_positive_rates <= target_fpr)
+    if len(eligible_indices) == 0:
+        raise RuntimeError("The empirical ROC curve has no point at or below target_fpr.")
+
+    best_tpr = float(np.max(true_positive_rates[eligible_indices]))
+    best_indices = eligible_indices[true_positive_rates[eligible_indices] == best_tpr]
+    selected_index = int(best_indices[np.argmin(false_positive_rates[best_indices])])
+    selected_threshold = float(thresholds[selected_index])
+    achieved_tpr = float(true_positive_rates[selected_index])
+    achieved_fpr = float(false_positive_rates[selected_index])
+
+    true_positives = int(round(achieved_tpr * len(positive)))
+    false_positives = int(round(achieved_fpr * len(negative)))
+    tpr_lower, tpr_upper = exact_binomial_interval(
+        true_positives,
+        len(positive),
+        confidence_level=confidence_level,
+    )
+    fpr_lower, fpr_upper = exact_binomial_interval(
+        false_positives,
+        len(negative),
+        confidence_level=confidence_level,
+    )
+
+    return {
+        "auroc": auroc,
+        "target_fpr": float(target_fpr),
+        "selected_threshold": selected_threshold,
+        "achieved_tpr": achieved_tpr,
+        "achieved_fpr": achieved_fpr,
+        "true_positives": true_positives,
+        "false_positives": false_positives,
+        "num_positive": len(positive),
+        "num_negative": len(negative),
+        "tpr_exact_ci_lower": tpr_lower,
+        "tpr_exact_ci_upper": tpr_upper,
+        "fpr_exact_ci_lower": fpr_lower,
+        "fpr_exact_ci_upper": fpr_upper,
+        "exact_interval_method": "clopper_pearson_conditional_on_selected_threshold",
+        "threshold_selection_scope": "same_evaluation_scores",
+    }
+
+
+def _paired_bootstrap_seed(pair_ids: Sequence[object]) -> int:
+    digest = hashlib.sha256(b"catch22_paired_prompt_roc_bootstrap_v1\0")
+    for pair_id in pair_ids:
+        encoded = f"{type(pair_id).__name__}:{pair_id!r}".encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return int.from_bytes(digest.digest()[:8], "big", signed=False)
+
+
+def paired_bootstrap_auroc_tpr(
+    positive_scores: Sequence[float],
+    negative_scores: Sequence[float],
+    pair_ids: Sequence[object],
+    *,
+    target_fpr: float = 0.01,
+    confidence_level: float = 0.95,
+    num_resamples: int = 2000,
+) -> dict[str, float | int | str]:
+    """Deterministically bootstrap paired prompt IDs for AUROC and TPR.
+
+    The same sampled prompt indices are applied to the watermarked and vanilla
+    scores on every replicate.  Sorting by ID makes the result invariant to
+    input row order, and deriving the random seed from IDs makes repeated runs
+    reproducible without consulting detector outcomes.
+    """
+
+    if len(positive_scores) != len(negative_scores) or len(positive_scores) != len(pair_ids):
+        raise ValueError("positive_scores, negative_scores, and pair_ids must have equal lengths.")
+    if len(pair_ids) < 2:
+        raise ValueError("Paired ROC bootstrap requires at least two prompt pairs.")
+    if len({(type(pair_id).__name__, repr(pair_id)) for pair_id in pair_ids}) != len(pair_ids):
+        raise ValueError("pair_ids must be unique before bootstrap resampling.")
+    if num_resamples <= 0:
+        raise ValueError("num_resamples must be positive.")
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between zero and one.")
+
+    ordered = sorted(
+        zip(pair_ids, positive_scores, negative_scores),
+        key=lambda item: (type(item[0]).__name__, repr(item[0])),
+    )
+    ordered_ids = [item[0] for item in ordered]
+    positive = np.asarray([item[1] for item in ordered], dtype=float)
+    negative = np.asarray([item[2] for item in ordered], dtype=float)
+    if not np.all(np.isfinite(positive)) or not np.all(np.isfinite(negative)):
+        raise ValueError("ROC scores must be finite.")
+
+    seed = _paired_bootstrap_seed(ordered_ids)
+    generator = np.random.default_rng(seed)
+    auroc_samples = np.empty(num_resamples, dtype=float)
+    tpr_samples = np.empty(num_resamples, dtype=float)
+    for replicate in range(num_resamples):
+        indices = generator.integers(0, len(ordered_ids), size=len(ordered_ids))
+        replicate_auroc, replicate_tpr = compute_auroc_tpr(
+            positive[indices],
+            negative[indices],
+            target_fpr=target_fpr,
+        )
+        auroc_samples[replicate] = replicate_auroc
+        tpr_samples[replicate] = replicate_tpr
+
+    alpha = 1.0 - confidence_level
+    quantiles = [alpha / 2.0, 1.0 - alpha / 2.0]
+    auroc_lower, auroc_upper = np.quantile(auroc_samples, quantiles, method="linear")
+    tpr_lower, tpr_upper = np.quantile(tpr_samples, quantiles, method="linear")
+    return {
+        "auroc_ci_lower": float(auroc_lower),
+        "auroc_ci_upper": float(auroc_upper),
+        "tpr_ci_lower": float(tpr_lower),
+        "tpr_ci_upper": float(tpr_upper),
+        "confidence_level": float(confidence_level),
+        "num_resamples": int(num_resamples),
+        "seed": seed,
+        "num_pairs": len(ordered_ids),
+        "method": "paired_prompt_id_percentile_bootstrap_v1",
+    }
 
 
 def ensure_nltk_resource(name: str) -> None:
@@ -278,6 +501,74 @@ def mean_standardized_z(scores: Sequence[float], null_mean: float, null_std: flo
     if not scores or null_std <= 1e-8:
         return 0.0
     return float((np.mean(scores) - null_mean) / null_std)
+
+
+def paired_studentized_z(positive_scores: Sequence[float], negative_scores: Sequence[float]) -> float:
+    """Studentize paired keyless-score differences.
+
+    This is reported as a z statistic under its large-sample normal
+    approximation. Pairing must be established by the caller before passing the
+    score vectors.
+    """
+
+    if len(positive_scores) != len(negative_scores):
+        raise ValueError("Paired z-score inputs must have the same length.")
+    if len(positive_scores) < 2:
+        raise ValueError("Paired z-score requires at least two matched samples.")
+    differences = np.asarray(positive_scores, dtype=float) - np.asarray(negative_scores, dtype=float)
+    difference_std = float(differences.std(ddof=1))
+    if difference_std <= 1e-12:
+        if abs(float(differences.mean())) <= 1e-12:
+            return 0.0
+        raise ValueError("Paired differences are constant and nonzero; the studentized statistic is unbounded.")
+    return float(differences.mean() / (difference_std / math.sqrt(len(differences))))
+
+
+def paired_normal_equivalent_z(positive_scores: Sequence[float], negative_scores: Sequence[float]) -> dict:
+    """Return a signed normal-equivalent statistic for a paired t test.
+
+    The tail is evaluated in log space.  This matters for strong effects: the
+    ordinary ``t.sf`` call underflows to zero long before the corresponding
+    normal-equivalent statistic reaches the scale reported in the paper.
+    """
+
+    if len(positive_scores) != len(negative_scores):
+        raise ValueError("Paired z-score inputs must have the same length.")
+    if len(positive_scores) < 2:
+        raise ValueError("Paired z-score requires at least two matched samples.")
+
+    differences = np.asarray(positive_scores, dtype=float) - np.asarray(negative_scores, dtype=float)
+    mean_difference = float(differences.mean())
+    difference_std = float(differences.std(ddof=1))
+    if difference_std <= 1e-12:
+        if abs(mean_difference) <= 1e-12:
+            return {
+                "z": 0.0,
+                "abs_z": 0.0,
+                "t": 0.0,
+                "p_two_sided": 1.0,
+                "log_p_two_sided": 0.0,
+                "degrees_of_freedom": len(differences) - 1,
+            }
+        raise ValueError(
+            "Paired differences are constant and nonzero; the paired statistic is unbounded."
+        )
+
+    t_value = mean_difference / (difference_std / math.sqrt(len(differences)))
+    degrees_of_freedom = len(differences) - 1
+    log_one_sided_p = float(stats.t.logsf(abs(t_value), df=degrees_of_freedom))
+    log_p_two_sided = math.log(2.0) + log_one_sided_p
+    p_two_sided = float(math.exp(log_p_two_sided)) if log_p_two_sided > math.log(np.finfo(float).tiny) else 0.0
+    abs_z = float(-special.ndtri_exp(log_one_sided_p))
+    z_value = math.copysign(abs_z, t_value)
+    return {
+        "z": z_value,
+        "abs_z": abs_z,
+        "t": float(t_value),
+        "p_two_sided": p_two_sided,
+        "log_p_two_sided": log_p_two_sided,
+        "degrees_of_freedom": degrees_of_freedom,
+    }
 
 
 def chunked(iterable: Sequence, size: int) -> Iterable[Sequence]:

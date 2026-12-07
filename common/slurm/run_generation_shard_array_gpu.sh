@@ -32,6 +32,7 @@ TEMPERATURE="${TEMPERATURE:-}"
 TOP_P="${TOP_P:-}"
 TOP_K="${TOP_K:-}"
 AUXILIARY_MODEL="${AUXILIARY_MODEL:-}"
+REQUIRE_HF_MODEL_REVISIONS="${REQUIRE_HF_MODEL_REVISIONS:-0}"
 
 shard_start=$((BASE_START_INDEX + TASK_ID * SHARD_SIZE))
 if (( shard_start >= TOTAL_SAMPLES )); then
@@ -68,4 +69,5 @@ cmd=(
 [[ -n "$TEMPERATURE" ]] && cmd+=(--temperature "$TEMPERATURE")
 [[ -n "$TOP_P" ]] && cmd+=(--top-p "$TOP_P")
 [[ -n "$TOP_K" ]] && cmd+=(--top-k "$TOP_K")
+[[ "$REQUIRE_HF_MODEL_REVISIONS" == "1" ]] && cmd+=(--require-hf-model-revisions)
 "${cmd[@]}"

@@ -310,11 +310,9 @@ class Llama2SimMarkLFQA:
         generation_metadata: Optional[Dict[str, object]] = None,
     ) -> Dict[str, object]:
         metadata = dict(generation_metadata or {})
-        generated_sentences = metadata.get("simmark_sentences")
-        if isinstance(generated_sentences, list) and generated_sentences:
-            suffix_sentences = [str(sentence).strip() for sentence in generated_sentences if str(sentence).strip()]
-        else:
-            suffix_sentences = _split_sentences(generated_text)
+        # Detection is a function of (prompt, text, key): the observed text is
+        # split into sentences, so attacked text is scored as it appears.
+        suffix_sentences = _split_sentences(generated_text)
 
         num_tokens = len(self.tokenizer.encode(generated_text, add_special_tokens=False))
         threshold = float(NORMAL_DIST.inv_cdf(1.0 - self.config.alpha))

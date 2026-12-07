@@ -1,0 +1,79 @@
+diff --git a/watermark/heavy_tail_randscore.py b/watermark/heavy_tail_randscore.py
+index b5a471d..8ceb4d4 100644
+--- a/watermark/heavy_tail_randscore.py
++++ b/watermark/heavy_tail_randscore.py
+@@ -1,6 +1,7 @@
+ import torch
+ import pdb
+ import ot
++import random
+ from watermark.old_watermark import BlacklistLogitsProcessor, top_p_indices
+ import math
+ import numpy as np
+@@ -327,6 +328,7 @@ class HeavyTailWatermarkDetector():
+         sum_score=0
+         self.seed_increment = 0
+         detected = False
++        per_token_costs = []
+         for idx, tok_gend in enumerate(input_sequence):
+             if self.dynamic_seed == "initial":
+                 seed = self.hash_key*self.initial_seed
+@@ -342,18 +344,24 @@ class HeavyTailWatermarkDetector():
+                 inputs = torch.concatenate([inputs, tok_gend*torch.ones(size=(1,1), dtype=inputs.dtype)], axis=-1)
+             
+             self.rng.manual_seed(seed)
++            # Catch-22 perf patch (2026-09-16): same seeded generator on the same device and the same lookup, but the
++            # per-token host syncs (.item()) are deferred to ONE transfer after the loop; the accumulation below runs
++            # in the original order on the same float32 values, so scores are bit-identical.
+             s = torch.randint(
+                 low=1,
+                 high=self.k + 1,
+                 size=(1,),
+                 generator=self.rng,
+                 device=self.device
+-            ).item()
++            )
++            per_token_costs.append(self.cost_matrix[tok_gend, s - 1])  # s is in [1, k], tok_gend is in [0, vocab_size-1]
++            prev_token = tok_gend
++        costs = torch.cat(per_token_costs).tolist() if per_token_costs else []
++        for idx, cost in enumerate(costs):
+             # add cost to sum_score
+-            sum_score += self.cost_matrix[tok_gend, s - 1].item()  # s is in [1, k], tok_gend is in [0, vocab_size-1]
+-
++            sum_score += cost
+             if self.collect_scores:
+-                self.f_scores.append(self.cost_matrix[tok_gend, s - 1].item())
++                self.f_scores.append(cost)
+             ### calculation of #tokens for pval:
+             z = self._compute_z_score(sum_score, idx+1) # calculate current zscore
+             p = 1-norm.cdf(z)
+@@ -361,7 +369,6 @@ class HeavyTailWatermarkDetector():
+                 detection_idx = idx
+                 detected = True
+             ###
+-            prev_token = tok_gend
+             
+         # pdb.set_trace()
+         if not(detected):
+@@ -369,4 +376,3 @@ class HeavyTailWatermarkDetector():
+         z_score = self._compute_z_score(sum_score, len(input_sequence))
+         print("HeavyTail z score is:", z_score)
+         return z_score, detection_idx
+-
+diff --git a/watermark/linear_code.py b/watermark/linear_code.py
+index ab0c9da..b9ff81d 100644
+--- a/watermark/linear_code.py
++++ b/watermark/linear_code.py
+@@ -1,6 +1,7 @@
+ import torch
+ import pdb
+ import ot
++import random
+ from watermark.old_watermark import BlacklistLogitsProcessor, top_p_indices
+ import math
+ import numpy as np
+@@ -425,4 +426,3 @@ class LinearCodeWatermarkDetector():
+                 for i in token_ids:
+                     agg *= i
+         return agg
+-

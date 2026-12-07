@@ -308,7 +308,14 @@ class DistortionlessWatermarker:
             max_length=512,
         ).input_ids.to(self.device)
         completion_tensor = torch.tensor([token_ids], dtype=torch.long, device=prompt_inputs.device)
-        detector = self._build_detector()
+        # The HeavyWater detector (a deterministic 32000x1024 cost matrix seeded
+        # by hash_key) is built once per instance; detect() resets its per-call state.
+        if self.mode == "heavy_tail":
+            if getattr(self, "_cached_detector", None) is None:
+                self._cached_detector = self._build_detector()
+            detector = self._cached_detector
+        else:
+            detector = self._build_detector()
         z_score, detection_idx = detector.detect(
             inputs=prompt_inputs,
             tokenized_text=completion_tensor,

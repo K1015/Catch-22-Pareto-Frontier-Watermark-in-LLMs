@@ -1,0 +1,48 @@
+{
+  "track_name": "mistral7b_entropy_strata",
+  "description": "Mistral-7B a-priori prompt-entropy strata (low/high, 150 each) from the never-used LFQA_v2 reserve split, selected by the Mistral vanilla completion entropy before any watermark generation; paper-protocol attacks (frozen profiles llama2-main-calibrated-v1, edit rate in Llama-2 tokens).",
+  "dataset_path": "../../data/LFQA_v2/reserve.jsonl",
+  "model_name": "mistralai/Mistral-7B-v0.1",
+  "results_subdir": "mistral7b_entropy_strata",
+  "methods": [
+    "kgw",
+    "unigram",
+    "hcw",
+    "simplexwater",
+    "pmark",
+    "cgw"
+  ],
+  "attacks": [
+    "none",
+    "dipper",
+    "opt",
+    "wm-removal",
+    "synonym",
+    "backtranslation",
+    "summarization"
+  ],
+  "num_samples": 487,
+  "max_new_tokens": 300,
+  "temperature": 0.8,
+  "top_p": 0.95,
+  "top_k": 50,
+  "load_in_4bit": true,
+  "preflight_num_samples": 5,
+  "table": {
+    "label": "tab:mistral-entropy",
+    "caption": "Mistral-7B a-priori entropy strata.",
+    "output_tex": "rendered/mistral_entropy_table.tex",
+    "output_json": "rendered/mistral_entropy_table.json"
+  },
+  "extras": {
+    "calibration_method": "vanilla",
+    "target_fpr": 0.01,
+    "summarization_model": "facebook/bart-large-cnn",
+    "protocol_id": "llama2-main-calibrated-v1",
+    "entropy_strata": {
+      "pool": "data/LFQA_v2/reserve.jsonl",
+      "per_stratum": 150,
+      "selection": "Mistral vanilla avg_base_entropy_bits, a priori"
+    }
+  }
+}

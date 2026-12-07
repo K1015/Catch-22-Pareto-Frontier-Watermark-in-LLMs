@@ -183,9 +183,14 @@ class Llama2KuditipudiLFQA:
         top_p: float = 0.95,
         top_k: int = 50,
     ) -> Dict[str, object]:
-        del generated_text, temperature, top_p, top_k
+        del temperature, top_p, top_k
 
         token_ids = list(completion_token_ids or [])
+        if not token_ids and generated_text:
+            # Attacked/rescored text has no stored generation ids; the
+            # inverse-transform detector re-derives seeds from the observed
+            # previous token, so detection from re-tokenized text is valid.
+            token_ids = self.tokenizer.encode(generated_text, add_special_tokens=False)
         threshold = float(norm.ppf(1.0 - self.config.pval))
         if not token_ids:
             return {

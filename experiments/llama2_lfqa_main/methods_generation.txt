@@ -12,4 +12,3 @@ simmark
 cgw
 gaussmark
 dawa
-hybrid

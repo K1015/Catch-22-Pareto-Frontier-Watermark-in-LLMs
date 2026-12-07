@@ -28,14 +28,14 @@ task_count() {
   grep -cve '^[[:space:]]*$' "$file" || true
 }
 
-terminal_states_for_job() {
+terminal_accounting_for_job() {
   local jid="$1"
-  sacct -j "$jid" -n -P -o State 2>/dev/null | awk -F'|' 'NF { print $1 }' | sort -u | tr '\n' ' '
+  sacct -j "$jid" -X -n -P -o State%30,ExitCode 2>/dev/null | awk -F'|' 'NF >= 2 { print $1 "|" $2; exit }'
 }
 
 active_partition_jobs() {
   local partition="$1"
-  squeue -h -u "${USER}" -p "$partition" -t PD,R,CF,CG -o '%i' | wc -l | tr -d '[:space:]'
+  squeue -h -u "${USER:?USER is required}" -p "$partition" -t PD,R,CF,CG -o '%i' | wc -l | tr -d '[:space:]'
 }
 
 wait_for_partition_headroom() {
@@ -62,11 +62,22 @@ wait_for_job() {
     sleep "$POLL_SECONDS"
   done
 
-  local states
-  states="$(terminal_states_for_job "$jid")"
-  echo "Finished $label job $jid states: ${states:-unknown}"
-  if echo "$states" | grep -Eq 'FAILED|CANCELLED|TIMEOUT|NODE_FAIL|OUT_OF_MEMORY|PREEMPTED|BOOT_FAIL|DEADLINE'; then
-    echo "$label job $jid did not complete cleanly: $states" >&2
+  local accounting state exit_code
+  while true; do
+    accounting="$(terminal_accounting_for_job "$jid")"
+    if [[ -n "$accounting" ]]; then
+      break
+    fi
+    echo "Waiting for accounting for $label job $jid"
+    sleep "$POLL_SECONDS"
+  done
+  state="${accounting%%|*}"
+  exit_code="${accounting#*|}"
+  state="$(printf '%s' "$state" | xargs)"
+  exit_code="$(printf '%s' "$exit_code" | xargs)"
+  echo "Finished $label job $jid state=$state exit_code=$exit_code"
+  if [[ "$state" != "COMPLETED" || "$exit_code" != "0:0" ]]; then
+    echo "$label job $jid did not complete cleanly: $accounting" >&2
     if [[ "$STOP_ON_FAILURE" == "1" ]]; then
       exit 1
     fi
@@ -93,6 +104,7 @@ for idx in "${!chunks[@]}"; do
   wait_for_partition_headroom
   jid="$(sbatch --parsable --array="0-$((n - 1))%${ARRAY_CAP}" --job-name="${JOB_NAME_PREFIX}_${idx}" --export="ALL,TASK_FILE=${chunk}" "$RUNNER")"
   jid="$(printf '%s\n' "$jid" | tail -n 1 | tr -d '[:space:]')"
+  jid="${jid%%;*}"
   echo "Submitted ${JOB_NAME_PREFIX}_${idx}: job=$jid tasks=$n file=$chunk"
   wait_for_job "$jid" "${JOB_NAME_PREFIX}_${idx}"
 done

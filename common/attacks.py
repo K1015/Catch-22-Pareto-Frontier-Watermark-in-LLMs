@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -12,6 +13,7 @@ os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
 os.environ.setdefault("USE_TF", "0")
 from transformers import AutoModelForCausalLM, AutoModelForSeq2SeqLM, AutoTokenizer
 
+from common.exact_stack import resolve_model_reference
 from common.io_utils import chunked, ensure_nltk_resource, regex_tokenize, sent_tokenize
 from common.dawa_utils import resolve_runtime_torch_dtype
 
@@ -26,17 +28,18 @@ except Exception:
 
 
 def _resolve_model_name(model_name: str) -> tuple[str, bool]:
-    """Map broken HF-cache snapshot paths back to a repo id when needed."""
-    if os.path.exists(model_name):
-        return model_name, False
+    """Map HF-cache snapshot paths back to a repo id when needed."""
+    exact_name = resolve_model_reference(model_name)
+    if exact_name != model_name or os.path.exists(exact_name):
+        return exact_name, True
 
-    match = re.search(r"models--([^/]+)--([^/]+)(?:/.*)?$", model_name)
+    match = re.search(r"models--([^/]+)--([^/]+)(?:/.*)?$", exact_name)
     if match:
         org = match.group(1)
         repo = match.group(2)
         return f"{org}/{repo}", True
 
-    return model_name, False
+    return exact_name, False
 
 
 def _load_generation_tokenizer(model_name: str):
@@ -166,6 +169,89 @@ class AttackResult:
     metadata: dict
 
 
+def _sentence_window(text: str, coverage: float, seed: int) -> tuple[str, str, str, int, int]:
+    """Select one stable contiguous sentence window for a rate-controlled rewrite.
+
+    The untouched prefix and suffix are spliced back after the selected window is
+    paraphrased.  This makes edit intensity tunable without consulting any
+    watermark or detector statistic.
+    """
+
+    if not 0.0 < coverage <= 1.0:
+        raise ValueError("sentence_coverage must be in (0, 1].")
+    sentences = sent_tokenize(text)
+    if not sentences:
+        return "", text, "", 0, 1
+    window_size = min(len(sentences), max(1, int(round(len(sentences) * coverage))))
+    if window_size == len(sentences):
+        start = 0
+    else:
+        digest = hashlib.sha256(f"{seed}\0{text}".encode("utf-8")).digest()
+        start = int.from_bytes(digest[:8], "big") % (len(sentences) - window_size + 1)
+    end = start + window_size
+    return (
+        " ".join(sentences[:start]).strip(),
+        " ".join(sentences[start:end]).strip(),
+        " ".join(sentences[end:]).strip(),
+        start,
+        window_size,
+    )
+
+
+def _splice_window(prefix: str, rewritten: str, suffix: str, fallback: str) -> str:
+    parts = [part.strip() for part in (prefix, rewritten, suffix) if part and part.strip()]
+    return " ".join(parts).strip() or fallback
+
+
+CAUSAL_OUTPUT_CLEANUP_VERSION = "truncate_prompt_echo_v1"
+CAUSAL_PROMPT_ECHO_MARKERS = (
+    "[INST]",
+    "[/INST]",
+    "Rewritten passage:",
+)
+
+
+def clean_causal_paraphrase_output(
+    decoded: str,
+    fallback: str,
+    *,
+    mode: str,
+) -> tuple[str, dict]:
+    """Remove deterministic prompt-echo tails before sentence-window splicing."""
+
+    if mode == "none":
+        return decoded.strip() or fallback, {
+            "output_cleanup": "none",
+            "output_cleanup_action": "unchanged",
+            "output_cleanup_marker": None,
+        }
+    if mode != CAUSAL_OUTPUT_CLEANUP_VERSION:
+        raise ValueError(f"Unsupported causal output cleanup mode: {mode!r}.")
+
+    hits = [
+        (decoded.find(marker), marker)
+        for marker in CAUSAL_PROMPT_ECHO_MARKERS
+        if decoded.find(marker) >= 0
+    ]
+    if not hits:
+        cleaned = decoded.strip()
+        action = "unchanged" if cleaned else "fallback_empty"
+        return cleaned or fallback, {
+            "output_cleanup": mode,
+            "output_cleanup_action": action,
+            "output_cleanup_marker": None,
+        }
+
+    marker_offset, marker = min(hits, key=lambda item: (item[0], item[1]))
+    cleaned = decoded[:marker_offset].strip()
+    action = "truncated_prompt_echo" if cleaned else "fallback_prompt_echo_only"
+    return cleaned or fallback, {
+        "output_cleanup": mode,
+        "output_cleanup_action": action,
+        "output_cleanup_marker": marker,
+    }
+
+
 class IdentityAttack:
     def apply(self, prompt: str, text: str) -> AttackResult:
         return AttackResult(text=text, metadata={"attack_backend": "identity"})
@@ -194,7 +280,8 @@ class SynonymAttack:
 
     def apply(self, prompt: str, text: str) -> AttackResult:
         del prompt
-        tokens = regex_tokenize(text)
+        matches = list(re.finditer(r"\w+|[^\w\s]", text, flags=re.UNICODE))
+        tokens = [match.group(0) for match in matches]
         target_changes = max(1, int(math.ceil(len(tokens) * self.target_edit_rate)))
         indices = list(range(len(tokens)))
         rng = __import__("random").Random(self.seed + len(tokens))
@@ -211,7 +298,7 @@ class SynonymAttack:
             if changed >= target_changes:
                 break
 
-        attacked = self._join_tokens(new_tokens)
+        attacked = self._replace_preserving_spacing(text, matches, new_tokens)
         return AttackResult(
             text=attacked,
             metadata={
@@ -233,6 +320,19 @@ class SynonymAttack:
                 output += " " + token
         return output
 
+    @staticmethod
+    def _replace_preserving_spacing(text: str, matches: list[re.Match], tokens: list[str]) -> str:
+        if len(matches) != len(tokens):
+            raise ValueError("Token replacement requires one output token per regex match.")
+        parts: list[str] = []
+        cursor = 0
+        for match, token in zip(matches, tokens):
+            parts.append(text[cursor : match.start()])
+            parts.append(token)
+            cursor = match.end()
+        parts.append(text[cursor:])
+        return "".join(parts)
+
 
 class SpanSynonymAttack(SynonymAttack):
     def __init__(
@@ -252,7 +352,8 @@ class SpanSynonymAttack(SynonymAttack):
 
     def apply(self, prompt: str, text: str) -> AttackResult:
         del prompt
-        tokens = regex_tokenize(text)
+        matches = list(re.finditer(r"\w+|[^\w\s]", text, flags=re.UNICODE))
+        tokens = [match.group(0) for match in matches]
         if not tokens:
             return AttackResult(
                 text=text,
@@ -299,7 +400,7 @@ class SpanSynonymAttack(SynonymAttack):
             if span_changed:
                 span_count += 1
 
-        attacked = self._join_tokens(new_tokens)
+        attacked = self._replace_preserving_spacing(text, matches, new_tokens)
         return AttackResult(
             text=attacked,
             metadata={
@@ -314,7 +415,20 @@ class SpanSynonymAttack(SynonymAttack):
 
 
 class BackTranslationAttack:
-    def __init__(self, forward_model: str, backward_model: str, torch_dtype_name: str = "float16"):
+    def __init__(
+        self,
+        forward_model: str,
+        backward_model: str,
+        torch_dtype_name: str = "float16",
+        sentence_coverage: float = 1.0,
+        num_beams: int = 4,
+        max_new_tokens: int = 384,
+        seed: int = 123,
+    ):
+        if not 0.0 < sentence_coverage <= 1.0:
+            raise ValueError("sentence_coverage must be in (0, 1].")
+        if num_beams <= 0 or max_new_tokens <= 0:
+            raise ValueError("num_beams and max_new_tokens must be positive.")
         torch_dtype = resolve_runtime_torch_dtype(torch_dtype_name)
         self.forward_tokenizer = _load_generation_tokenizer(forward_model)
         self.backward_tokenizer = _load_generation_tokenizer(backward_model)
@@ -324,17 +438,32 @@ class BackTranslationAttack:
         self.backward_model.eval()
         self.forward_device = _module_device(self.forward_model)
         self.backward_device = _module_device(self.backward_model)
+        self.sentence_coverage = sentence_coverage
+        self.num_beams = num_beams
+        self.max_new_tokens = max_new_tokens
+        self.seed = seed
 
     @torch.inference_mode()
     def apply(self, prompt: str, text: str) -> AttackResult:
         del prompt
-        fr_text = self._translate(self.forward_model, self.forward_tokenizer, text)
+        prefix, selected, suffix, window_start, window_size = _sentence_window(
+            text,
+            self.sentence_coverage,
+            self.seed,
+        )
+        fr_text = self._translate(self.forward_model, self.forward_tokenizer, selected)
         en_text = self._translate(self.backward_model, self.backward_tokenizer, fr_text)
         return AttackResult(
-            text=en_text,
+            text=_splice_window(prefix, en_text, suffix, text),
             metadata={
                 "attack_backend": "marian_backtranslation",
                 "intermediate_language": "fr",
+                "rate_control": "stable_sentence_window_v1",
+                "sentence_coverage": self.sentence_coverage,
+                "window_start": window_start,
+                "window_sentences": window_size,
+                "num_beams": self.num_beams,
+                "max_new_tokens": self.max_new_tokens,
             },
         )
 
@@ -343,21 +472,43 @@ class BackTranslationAttack:
         encoded = {key: value.to(_module_device(model)) for key, value in encoded.items()}
         outputs = model.generate(
             **encoded,
-            max_new_tokens=384,
+            max_new_tokens=self.max_new_tokens,
             do_sample=False,
-            num_beams=4,
+            num_beams=self.num_beams,
         )
         return tokenizer.decode(outputs[0], skip_special_tokens=True)
 
 
 class SummarizationAttack:
-    def __init__(self, model_name: str, torch_dtype_name: str = "float16"):
+    def __init__(
+        self,
+        model_name: str,
+        torch_dtype_name: str = "float16",
+        sentence_coverage: float = 1.0,
+        max_length_ratio: float = 0.7,
+        min_new_tokens: int = 32,
+        num_beams: int = 4,
+        length_penalty: float = 1.0,
+        seed: int = 123,
+    ):
+        if not 0.0 < sentence_coverage <= 1.0:
+            raise ValueError("sentence_coverage must be in (0, 1].")
+        if max_length_ratio <= 0.0:
+            raise ValueError("max_length_ratio must be positive.")
+        if min_new_tokens <= 0 or num_beams <= 0:
+            raise ValueError("min_new_tokens and num_beams must be positive.")
         torch_dtype = resolve_runtime_torch_dtype(torch_dtype_name)
         self.tokenizer = _load_generation_tokenizer(model_name)
         self.model = _load_seq2seq_model(model_name, torch_dtype, prefer_device_map=False)
         self.model.eval()
         self.device = _module_device(self.model)
         self.model_name = model_name
+        self.sentence_coverage = sentence_coverage
+        self.max_length_ratio = max_length_ratio
+        self.min_new_tokens = min_new_tokens
+        self.num_beams = num_beams
+        self.length_penalty = length_penalty
+        self.seed = seed
 
     @torch.inference_mode()
     def apply(self, prompt: str, text: str) -> AttackResult:
@@ -365,13 +516,18 @@ class SummarizationAttack:
 
     @torch.inference_mode()
     def apply_batch(self, prompts: list[str], texts: list[str]) -> list[AttackResult]:
+        windows = [
+            _sentence_window(text, self.sentence_coverage, self.seed)
+            for text in texts
+        ]
+        selected_texts = [window[1] for window in windows]
         attack_inputs = [
-            f"Question: {prompt.strip()}\n\nAnswer: {text.strip()}"
-            for prompt, text in zip(prompts, texts)
+            f"Question: {prompt.strip()}\n\nAnswer passage: {selected.strip()}"
+            for prompt, selected in zip(prompts, selected_texts)
         ]
         if not attack_inputs:
             return []
-        max_source_tokens = max((len(regex_tokenize(text)) for text in texts), default=0)
+        max_source_tokens = max((len(regex_tokenize(text)) for text in selected_texts), default=0)
         summaries: list[str] = []
         adaptive_batch_size = max(1, int(os.environ.get("SUMMARIZATION_GENERATION_BATCH_SIZE", str(len(attack_inputs)))))
         min_batch_size = max(1, int(os.environ.get("SUMMARIZATION_MIN_GENERATION_BATCH_SIZE", "1")))
@@ -391,11 +547,11 @@ class SummarizationAttack:
                 try:
                     outputs = self.model.generate(
                         **encoded,
-                        max_new_tokens=min(256, max(64, int(max_source_tokens * 0.7))),
-                        min_new_tokens=32,
+                        max_new_tokens=min(512, max(self.min_new_tokens, int(max_source_tokens * self.max_length_ratio))),
+                        min_new_tokens=self.min_new_tokens,
                         do_sample=False,
-                        num_beams=4,
-                        length_penalty=1.0,
+                        num_beams=self.num_beams,
+                        length_penalty=self.length_penalty,
                         no_repeat_ngram_size=3,
                     )
                     break
@@ -411,25 +567,68 @@ class SummarizationAttack:
             start += current_batch_size
         return [
             AttackResult(
-                text=summary.strip() or text,
+                text=_splice_window(prefix, summary, suffix, text),
                 metadata={
                     "attack_backend": "bart_cnn_summarization",
                     "summarization_model": self.model_name,
                     "attack_batch_size": len(attack_inputs),
+                    "rate_control": "stable_sentence_window_v1",
+                    "sentence_coverage": self.sentence_coverage,
+                    "window_start": window_start,
+                    "window_sentences": window_size,
+                    "max_length_ratio": self.max_length_ratio,
+                    "min_new_tokens": self.min_new_tokens,
+                    "num_beams": self.num_beams,
+                    "length_penalty": self.length_penalty,
                 },
             )
-            for summary, text in zip(summaries, texts)
+            for summary, text, (prefix, _selected, suffix, window_start, window_size) in zip(
+                summaries,
+                texts,
+                windows,
+            )
         ]
 
 
 class CausalLMParaphraseAttack:
-    def __init__(self, model_name: str, instruction_template: str, torch_dtype_name: str = "float16"):
+    def __init__(
+        self,
+        model_name: str,
+        instruction_template: str,
+        torch_dtype_name: str = "float16",
+        sentence_coverage: float = 1.0,
+        max_length_ratio: float = 1.5,
+        min_new_tokens: int = 128,
+        temperature: float = 0.8,
+        top_p: float = 0.95,
+        do_sample: bool = True,
+        target_edit_rate: float | None = None,
+        output_cleanup: str = "none",
+        seed: int = 123,
+    ):
+        if not 0.0 < sentence_coverage <= 1.0:
+            raise ValueError("sentence_coverage must be in (0, 1].")
+        if max_length_ratio <= 0.0 or min_new_tokens <= 0:
+            raise ValueError("max_length_ratio and min_new_tokens must be positive.")
+        if temperature <= 0.0 or not 0.0 < top_p <= 1.0:
+            raise ValueError("temperature must be positive and top_p must be in (0, 1].")
+        if output_cleanup not in {"none", CAUSAL_OUTPUT_CLEANUP_VERSION}:
+            raise ValueError(f"Unsupported causal output cleanup mode: {output_cleanup!r}.")
         torch_dtype = resolve_runtime_torch_dtype(torch_dtype_name)
         self.tokenizer = _load_generation_tokenizer(model_name)
         self.model = _load_causal_lm_model(model_name, torch_dtype)
         self.model.eval()
         self.instruction_template = instruction_template
         self.device = _module_device(self.model)
+        self.sentence_coverage = sentence_coverage
+        self.max_length_ratio = max_length_ratio
+        self.min_new_tokens = min_new_tokens
+        self.temperature = temperature
+        self.top_p = top_p
+        self.do_sample = do_sample
+        self.target_edit_rate = target_edit_rate
+        self.output_cleanup = output_cleanup
+        self.seed = seed
 
     @torch.inference_mode()
     def apply(self, prompt: str, text: str) -> AttackResult:
@@ -437,13 +636,22 @@ class CausalLMParaphraseAttack:
 
     @torch.inference_mode()
     def apply_batch(self, prompts: list[str], texts: list[str]) -> list[AttackResult]:
+        windows = [
+            _sentence_window(text, self.sentence_coverage, self.seed)
+            for text in texts
+        ]
+        selected_texts = [window[1] for window in windows]
         attack_prompts = [
-            self.instruction_template.format(prompt=prompt.strip(), text=text.strip())
-            for prompt, text in zip(prompts, texts)
+            self.instruction_template.format(
+                prompt=prompt.strip(),
+                text=selected.strip(),
+                target_percent=round(100.0 * self.target_edit_rate, 1) if self.target_edit_rate is not None else "unspecified",
+            )
+            for prompt, selected in zip(prompts, selected_texts)
         ]
         if not attack_prompts:
             return []
-        max_source_tokens = max((len(regex_tokenize(text)) for text in texts), default=0)
+        max_source_tokens = max((len(regex_tokenize(text)) for text in selected_texts), default=0)
         decoded_texts: list[str] = []
         adaptive_batch_size = max(1, int(os.environ.get("CAUSAL_LM_GENERATION_BATCH_SIZE", str(len(attack_prompts)))))
         min_batch_size = max(1, int(os.environ.get("CAUSAL_LM_MIN_GENERATION_BATCH_SIZE", "1")))
@@ -462,14 +670,25 @@ class CausalLMParaphraseAttack:
                 encoded = {key: value.to(self.device, non_blocking=(self.device.type == "cuda")) for key, value in encoded.items()}
                 input_len = encoded["input_ids"].shape[1]
                 try:
+                    generation_kwargs = {
+                        "max_new_tokens": min(
+                            512,
+                            max(self.min_new_tokens, int(max_source_tokens * self.max_length_ratio)),
+                        ),
+                        "do_sample": self.do_sample,
+                        "pad_token_id": self.tokenizer.pad_token_id,
+                        "eos_token_id": self.tokenizer.eos_token_id,
+                    }
+                    if self.do_sample:
+                        generation_kwargs.update(
+                            {
+                                "temperature": self.temperature,
+                                "top_p": self.top_p,
+                            }
+                        )
                     outputs = self.model.generate(
                         **encoded,
-                        max_new_tokens=min(512, max(128, int(max_source_tokens * 1.5))),
-                        do_sample=True,
-                        temperature=0.8,
-                        top_p=0.95,
-                        pad_token_id=self.tokenizer.pad_token_id,
-                        eos_token_id=self.tokenizer.eos_token_id,
+                        **generation_kwargs,
                     )
                     break
                 except torch.cuda.OutOfMemoryError:
@@ -482,16 +701,38 @@ class CausalLMParaphraseAttack:
                         torch.cuda.empty_cache()
             decoded_texts.extend(self.tokenizer.batch_decode(outputs[:, input_len:], skip_special_tokens=True))
             start += current_batch_size
-        return [
-            AttackResult(
-                text=decoded.strip() or text,
-                metadata={
-                    "attack_backend": "causal_lm_prompt",
-                    "attack_batch_size": len(attack_prompts),
-                },
+        results: list[AttackResult] = []
+        for decoded, text, (prefix, selected, suffix, window_start, window_size) in zip(
+            decoded_texts,
+            texts,
+            windows,
+        ):
+            cleaned, cleanup_metadata = clean_causal_paraphrase_output(
+                decoded,
+                selected,
+                mode=self.output_cleanup,
             )
-            for decoded, text in zip(decoded_texts, texts)
-        ]
+            results.append(
+                AttackResult(
+                    text=_splice_window(prefix, cleaned, suffix, text),
+                    metadata={
+                        "attack_backend": "causal_lm_prompt",
+                        "attack_batch_size": len(attack_prompts),
+                        "rate_control": "stable_sentence_window_v1",
+                        "sentence_coverage": self.sentence_coverage,
+                        "window_start": window_start,
+                        "window_sentences": window_size,
+                        "max_length_ratio": self.max_length_ratio,
+                        "min_new_tokens": self.min_new_tokens,
+                        "temperature": self.temperature,
+                        "top_p": self.top_p,
+                        "do_sample": self.do_sample,
+                        "requested_edit_rate": self.target_edit_rate,
+                        **cleanup_metadata,
+                    },
+                )
+            )
+        return results
 
 
 class DipperAttack:
@@ -502,9 +743,18 @@ class DipperAttack:
         order_diversity: int = 0,
         sent_interval: int = 3,
         torch_dtype_name: str = "float16",
+        sentence_coverage: float = 1.0,
+        top_p: float = 0.75,
+        temperature: float = 1.0,
+        max_new_tokens: int | None = None,
+        seed: int = 123,
     ):
         assert lexical_diversity in {0, 20, 40, 60, 80, 100}
         assert order_diversity in {0, 20, 40, 60, 80, 100}
+        if not 0.0 < sentence_coverage <= 1.0:
+            raise ValueError("sentence_coverage must be in (0, 1].")
+        if not 0.0 < top_p <= 1.0 or temperature <= 0.0:
+            raise ValueError("top_p must be in (0, 1] and temperature must be positive.")
         torch_dtype = resolve_runtime_torch_dtype(torch_dtype_name)
         try:
             self.tokenizer = _load_generation_tokenizer(model_name)
@@ -520,9 +770,14 @@ class DipperAttack:
         default_generation_batch_size = "8" if force_cuda else "2"
         self.generation_batch_size = max(1, int(os.environ.get("DIPPER_GENERATION_BATCH_SIZE", default_generation_batch_size)))
         self.min_generation_batch_size = max(1, int(os.environ.get("DIPPER_MIN_GENERATION_BATCH_SIZE", "1")))
-        self.max_new_tokens = max(1, int(os.environ.get("DIPPER_MAX_NEW_TOKENS", "256")))
+        env_max_new_tokens = int(os.environ.get("DIPPER_MAX_NEW_TOKENS", "256"))
+        self.max_new_tokens = max(1, int(max_new_tokens if max_new_tokens is not None else env_max_new_tokens))
         self.pad_to_multiple_of = max(0, int(os.environ.get("DIPPER_PAD_TO_MULTIPLE_OF", "8" if torch.cuda.is_available() else "0")))
         self.device = _module_device(self.model)
+        self.sentence_coverage = sentence_coverage
+        self.top_p = top_p
+        self.temperature = temperature
+        self.seed = seed
 
     @torch.inference_mode()
     def apply(self, prompt: str, text: str) -> AttackResult:
@@ -533,11 +788,15 @@ class DipperAttack:
         lex_code = 100 - self.lexical_diversity
         order_code = 100 - self.order_diversity
 
+        windows = [
+            _sentence_window(text, self.sentence_coverage, self.seed)
+            for text in texts
+        ]
         model_inputs: list[str] = []
         owners: list[int] = []
-        for idx, (prompt, text) in enumerate(zip(prompts, texts)):
+        for idx, (prompt, window) in enumerate(zip(prompts, windows)):
             prompt_prefix = " ".join(prompt.split())
-            sentences = sent_tokenize(text)
+            sentences = sent_tokenize(window[1])
             for sentence_window in chunked(sentences, self.sent_interval):
                 current = " ".join(sentence_window)
                 model_inputs.append(f"lexical = {lex_code}, order = {order_code} {prompt_prefix} <sent> {current} </sent>")
@@ -570,8 +829,8 @@ class DipperAttack:
                         **encoded,
                         max_new_tokens=self.max_new_tokens,
                         do_sample=True,
-                        top_p=0.75,
-                        temperature=1.0,
+                        top_p=self.top_p,
+                        temperature=self.temperature,
                     )
                     generation_batch_sizes_used.add(current_batch_size)
                     break
@@ -591,7 +850,12 @@ class DipperAttack:
 
         return [
             AttackResult(
-                text=" ".join(chunk for chunk in chunks if chunk).strip() or text,
+                text=_splice_window(
+                    prefix,
+                    " ".join(chunk for chunk in chunks if chunk),
+                    suffix,
+                    text,
+                ),
                 metadata={
                     "attack_backend": "dipper",
                     "lexical_diversity": self.lexical_diversity,
@@ -603,7 +867,17 @@ class DipperAttack:
                     "min_generation_batch_size": self.min_generation_batch_size,
                     "max_new_tokens": self.max_new_tokens,
                     "num_dipper_chunks": len(chunks),
+                    "rate_control": "stable_sentence_window_v1",
+                    "sentence_coverage": self.sentence_coverage,
+                    "window_start": window_start,
+                    "window_sentences": window_size,
+                    "top_p": self.top_p,
+                    "temperature": self.temperature,
                 },
             )
-            for text, chunks in zip(texts, attacked_chunks)
+            for text, chunks, (prefix, _selected, suffix, window_start, window_size) in zip(
+                texts,
+                attacked_chunks,
+                windows,
+            )
         ]

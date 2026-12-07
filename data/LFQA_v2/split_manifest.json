@@ -1,0 +1,121 @@
+{
+  "all_overlaps_zero": true,
+  "all_split_qids_sha256": "9e4655a56151322862cb676ecc3c1a0adec382b22886428c2574972f896f1dc4",
+  "domain_order": [
+    "Economics",
+    "Linguistics",
+    "TechCS",
+    "Biology",
+    "Chemistry",
+    "Physics"
+  ],
+  "overlap_counts": {
+    "attack_calibration__keyless_fit": 0,
+    "attack_calibration__keyless_null": 0,
+    "attack_calibration__reserve": 0,
+    "attack_calibration__sealed_test": 0,
+    "keyless_fit__keyless_null": 0,
+    "keyless_fit__reserve": 0,
+    "keyless_fit__sealed_test": 0,
+    "keyless_null__reserve": 0,
+    "keyless_null__sealed_test": 0,
+    "sealed_test__reserve": 0
+  },
+  "protocol": "catch22_lfqa_v2",
+  "protocol_version": 1,
+  "selection_salt": "catch22-lfqa-v2-20260801",
+  "source_manifest": {
+    "original_sha256": "1779db8251f8b9cffef6c395149f513d05fe4767f5f36362c19bfd500dc6a035",
+    "path": "source_manifest.json",
+    "sha256": "342b2896a8940acd34e2af0b79dfaa5a8079699efd8e15cdbafffa38433b7b3a"
+  },
+  "splits": {
+    "attack_calibration": {
+      "domain_counts": {
+        "Biology": 45,
+        "Chemistry": 45,
+        "Economics": 33,
+        "Linguistics": 43,
+        "Physics": 45,
+        "TechCS": 45
+      },
+      "path": "attack_calibration.jsonl",
+      "rows": 256,
+      "sample_ids_sha256": "99d44e09c937aac211e1fcbf78e2c575b55d4c73da2cea0dbe75fc3b4e04ee18",
+      "sha256": "f880000d494e11e7cbd743db8b009469dd434b43d77e948ac6262e25ddc43e31",
+      "sorted_sample_ids_sha256": "190fa8c934ef2c8fb8d10af3642a19690698f644478b01a47fac2573658e90a8",
+      "source_index_max": 2756,
+      "source_index_min": 509
+    },
+    "keyless_fit": {
+      "domain_counts": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      },
+      "path": "keyless_fit.jsonl",
+      "rows": 500,
+      "sample_ids_sha256": "49e7c327a3bb13b25d9192c2b59d9805baf60ce68471d3f3bdec327e645d2538",
+      "sha256": "e648c3687630f4a66b96350c200c3dce4674cd27c7a36bba93af822689d9cbb9",
+      "sorted_sample_ids_sha256": "20d0fef3debc0e2a0eeb59469f08456bfcd5d5dacd485f4ac0bf51499d78b4bf",
+      "source_index_max": 2755,
+      "source_index_min": 500
+    },
+    "keyless_null": {
+      "domain_counts": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      },
+      "path": "keyless_null.jsonl",
+      "rows": 500,
+      "sample_ids_sha256": "4796b3839b2381cae7dbee609fa2b6c776acde12b625e90c494eb7b3ecceb40a",
+      "sha256": "bc135d577fd54e2559fc4bf291185b3714a971e2e0ac4bec161bdcee927d4ea7",
+      "sorted_sample_ids_sha256": "ce8622b0981bc4c22dd22697c3e0cdbf37783040640d39d21067be6c5be84295",
+      "source_index_max": 2757,
+      "source_index_min": 503
+    },
+    "reserve": {
+      "domain_counts": {
+        "Biology": 85,
+        "Chemistry": 85,
+        "Economics": 63,
+        "Linguistics": 83,
+        "Physics": 85,
+        "TechCS": 86
+      },
+      "original_sha256": "8ea577cac62991b9aa128e0f6b42b3cd79133dfc6dcb7b132c4c4b8b4f3e92ce",
+      "path": "reserve.jsonl",
+      "rows": 487,
+      "sample_ids_sha256": "6ab27a7212cd0e241d29663268a9b3dd7d9029f01d84bd72785e4be3f1fe54ea",
+      "sha256": "1f1b9b80f5c1d7e0264f088adb82e2584bf1e6946a1f1af303c221dcf70b4109",
+      "sorted_sample_ids_sha256": "a0c984507b92114988f2ee9cc241b75498eccff5db9184f253a624bd2e47cad6",
+      "source_index_max": 2745,
+      "source_index_min": 513
+    },
+    "sealed_test": {
+      "domain_counts": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      },
+      "path": "sealed_test.jsonl",
+      "rows": 500,
+      "sample_ids_sha256": "5decdf2b51337ceb2b14d4c30c32544e0573382d40bb9ce39c1a2b7368701589",
+      "sha256": "32b9c03cc2186d5fba613c89d1ca75a47be663f317a2cb6c52fea467662b5652",
+      "sorted_sample_ids_sha256": "a0c5baa2529eca80a3ca3ca7e3603e48b4859be96d395f2ae38951f9a62a9ef5",
+      "source_index_max": 2752,
+      "source_index_min": 504
+    }
+  },
+  "total_rows": 2243
+}

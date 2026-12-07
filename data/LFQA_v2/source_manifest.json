@@ -1,0 +1,270 @@
+{
+  "assignment": {
+    "domain_order": [
+      "Economics",
+      "Linguistics",
+      "TechCS",
+      "Biology",
+      "Chemistry",
+      "Physics"
+    ],
+    "hash": "sha256(selection_salt + NUL + q_id)",
+    "selection_salt": "catch22-lfqa-v2-20260801",
+    "split_order": [
+      "attack_calibration",
+      "keyless_fit",
+      "keyless_null",
+      "sealed_test",
+      "reserve"
+    ],
+    "split_quotas": {
+      "attack_calibration": {
+        "Biology": 45,
+        "Chemistry": 45,
+        "Economics": 33,
+        "Linguistics": 43,
+        "Physics": 45,
+        "TechCS": 45
+      },
+      "keyless_fit": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      },
+      "keyless_null": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      },
+      "reserve": {
+        "Biology": 85,
+        "Chemistry": 85,
+        "Economics": 63,
+        "Linguistics": 83,
+        "Physics": 85,
+        "TechCS": 86
+      },
+      "sealed_test": {
+        "Biology": 88,
+        "Chemistry": 88,
+        "Economics": 64,
+        "Linguistics": 85,
+        "Physics": 88,
+        "TechCS": 87
+      }
+    }
+  },
+  "eligibility": {
+    "domain_counts": {
+      "Biology": 394,
+      "Chemistry": 394,
+      "Economics": 288,
+      "Linguistics": 381,
+      "Physics": 394,
+      "TechCS": 392
+    },
+    "eligible_qids_sha256": "9e4655a56151322862cb676ecc3c1a0adec382b22886428c2574972f896f1dc4",
+    "eligible_rows": 2243,
+    "excluded_rows": [
+      {
+        "q_id": "qzurf6",
+        "reason": "non_question_category",
+        "source_index": 857,
+        "source_line": 858,
+        "source_row_sha256": "647ebb1876fec94f4ffee52361be7eb7fa9cb8f5098b45cf947e72e39edcc1ac"
+      },
+      {
+        "q_id": "qs68nz",
+        "reason": "non_question_category",
+        "source_index": 881,
+        "source_line": 882,
+        "source_row_sha256": "7be85e5b52217547bc2ebc7e74206e4017f9ca515fab5b42608fd8709b519057"
+      },
+      {
+        "q_id": "rpm1hs",
+        "reason": "non_question_category",
+        "source_index": 897,
+        "source_line": 898,
+        "source_row_sha256": "6e1380ffbb22858e358926e670d0fcaffa8a2c157afc7f98de69f9a0668e5e99"
+      },
+      {
+        "q_id": "r13lma",
+        "reason": "non_question_category",
+        "source_index": 908,
+        "source_line": 909,
+        "source_row_sha256": "32bd17c28e399eddd15545a708e9e0f18e76a3fdf315782d9ecfec672178100b"
+      },
+      {
+        "q_id": "p2as2u",
+        "reason": "non_question_category",
+        "source_index": 914,
+        "source_line": 915,
+        "source_row_sha256": "e6c2e1abedf497c0d5fdf5f75e3e5ccc1c1ae8d9e24fafa9ef0ba028182eb4b6"
+      },
+      {
+        "q_id": "p8gro3",
+        "reason": "non_question_category",
+        "source_index": 936,
+        "source_line": 937,
+        "source_row_sha256": "0d6ef7c670a95213cfc2c0ec88bd4985814b0042c7afd2ad57bae46244f6a7eb"
+      },
+      {
+        "q_id": "oz8q64",
+        "reason": "non_question_category",
+        "source_index": 963,
+        "source_line": 964,
+        "source_row_sha256": "97dc9a1a2b2a9cb3c9201e42516b51251d89b9ca358b2636fdc21c1103a0052d"
+      },
+      {
+        "q_id": "pefsz9",
+        "reason": "non_question_category",
+        "source_index": 968,
+        "source_line": 969,
+        "source_row_sha256": "99d3d329a7536af3d7866c10a68bbcc3d6d0d944b53e1f847ddc47f73a3952a9"
+      },
+      {
+        "q_id": "queul3",
+        "reason": "non_question_category",
+        "source_index": 987,
+        "source_line": 988,
+        "source_row_sha256": "090d4039bfcf94407b135758e8f5f4f026cae2989d635ba7e672ff4961193577"
+      },
+      {
+        "q_id": "pnd4mw",
+        "reason": "non_question_category",
+        "source_index": 1061,
+        "source_line": 1062,
+        "source_row_sha256": "5b2c1498c0b88cff9477ba9839fc42478566ba368ed5c0b520452440b4882965"
+      },
+      {
+        "q_id": "q5tdep",
+        "reason": "non_question_category",
+        "source_index": 1139,
+        "source_line": 1140,
+        "source_row_sha256": "7545d63257de8fae89fc34c3d29ec59e91d6ab9c5a2b996bdd20c8d77278dc79"
+      },
+      {
+        "q_id": "rklqh2",
+        "reason": "non_question_category",
+        "source_index": 1173,
+        "source_line": 1174,
+        "source_row_sha256": "4f3be1ab4b0fd6c36da9f5ab2b630d531ff4562961d6349488351d74b2f5a127"
+      },
+      {
+        "q_id": "py1jfc",
+        "reason": "non_question_category",
+        "source_index": 1180,
+        "source_line": 1181,
+        "source_row_sha256": "6c7ef73951f717f7fa39eb70103732a0a04d052771ec71ab68e0ca5e2ad11ba6"
+      },
+      {
+        "duplicate_of_q_id": "r5nr51",
+        "normalized_prompt_sha256": "0803a35d1a0b91db09802d904736b5334029092ea4dae31d474c6f34dde765ea",
+        "q_id": "r7x686",
+        "reason": "normalized_duplicate",
+        "source_index": 1411,
+        "source_line": 1412,
+        "source_row_sha256": "08ef183b3291bad4e03d35d1142bec7882c1c597a516d97618e5fee641fa3971"
+      },
+      {
+        "duplicate_of_q_id": "ocmk69",
+        "normalized_prompt_sha256": "ebb33f43507528ee5f880a41ea7f7fb98980360fe9b4abbd0ea86b40cafcd8a7",
+        "q_id": "rebtlk",
+        "reason": "normalized_duplicate",
+        "source_index": 1532,
+        "source_line": 1533,
+        "source_row_sha256": "28c838c40734c06bd7c4ab044aac49a08dd551d9ea5764aa2f5f73baeebbf65a"
+      }
+    ],
+    "exclusion_reason_counts": {
+      "non_question_category": 13,
+      "normalized_duplicate": 2
+    },
+    "non_question_categories": [
+      "Video",
+      "Weekly feature",
+      "[Blogpost]",
+      "[Pop article]"
+    ],
+    "normalized_duplicate_rule": "Unicode NFKC, casefold, collapse non-word and underscore runs; keep the lexicographically smallest q_id"
+  },
+  "legacy_exclusion": {
+    "first_q_id": "qbt9gg",
+    "last_q_id": "pcn3wb",
+    "qids_sha256": "9d510b802e5fec71fada7298a99755549b196a4f252a3e56609b4ee97b4c9aa1",
+    "rows": 500,
+    "source_index_start": 0,
+    "source_index_stop_exclusive": 500
+  },
+  "protocol": "catch22_lfqa_v2",
+  "protocol_version": 1,
+  "public_projection": {
+    "files": {
+      "data/LFQA_entropy/high.jsonl": {
+        "original_sha256": "71e685de472125fda5c35e13d46ba455914016a41c3efda78c26e09c370324e9",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 0,
+        "rows": 150,
+        "sha256": "01e06d0137628e6a08ab1c8360adb2d4ce8aa2d74b7fa64433a7e0b7945384a5"
+      },
+      "data/LFQA_entropy/low.jsonl": {
+        "original_sha256": "a5bb5b05de49945365b41023bb5bd981357fd89623b3340f45e46c2b3cf5808a",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 1,
+        "rows": 150,
+        "sha256": "c1c587c49c34954c6695dabca9d59f0c6280425e6f01a15b01d1c964af8bec31"
+      },
+      "data/LFQA_entropy_mistral/high.jsonl": {
+        "original_sha256": "98d5863d1a2f9cd1f697ec846f4cd4e9899a367a53bb28b4b63c435dd5927418",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 0,
+        "rows": 150,
+        "sha256": "c1cf8000ca7f08e62c337bd602488c7aa87756d3c2e962a650faccaf03473ba7"
+      },
+      "data/LFQA_entropy_mistral/low.jsonl": {
+        "original_sha256": "e00a0c9bf75086c80c648055c4a6a2ea382e6b4bb3a656bf940578f7045aef3a",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 1,
+        "rows": 150,
+        "sha256": "a2fda79484543617c4c00bf03ae0f87ebdc3d2f78012875a0c916816867074c9"
+      },
+      "data/LFQA_v2/reserve.jsonl": {
+        "original_sha256": "8ea577cac62991b9aa128e0f6b42b3cd79133dfc6dcb7b132c4c4b8b4f3e92ce",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 1,
+        "rows": 487,
+        "sha256": "1f1b9b80f5c1d7e0264f088adb82e2584bf1e6946a1f1af303c221dcf70b4109"
+      },
+      "data/lfqa/inputs.jsonl": {
+        "original_sha256": "b700a508e035439449ecf61da2aa788bf0c0c176be07b048067a5550d5ed175b",
+        "prompt_unchanged": true,
+        "reference_social_mentions_redacted": 9,
+        "rows": 2758,
+        "sha256": "3dced6859329365b0e402bbb92f1bd648f3e68637eb7cd449f466eb345ae2d9c"
+      }
+    },
+    "purpose": "Preserve prompt text and experiment identifiers; remove unused discussion metadata and redact social-profile references in optional answers",
+    "removed_fields": [
+      "comments",
+      "date",
+      "filename",
+      "score",
+      "selftext",
+      "subreddit",
+      "title",
+      "url"
+    ]
+  },
+  "source": {
+    "bytes": 13434669,
+    "path": "data/LFQA/inputs.jsonl",
+    "rows": 2758,
+    "sha256": "b700a508e035439449ecf61da2aa788bf0c0c176be07b048067a5550d5ed175b"
+  }
+}

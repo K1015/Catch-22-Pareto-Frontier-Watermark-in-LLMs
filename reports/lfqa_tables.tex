@@ -1,0 +1,79 @@
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{2.5pt}
+\caption{Llama-2-7B, LFQA low-entropy prompt set ($n=150$ per class). AUC, TPR at 1\% FPR, and keyless $z$. Hybrid$^\star$: selection rule of Section~4; superscript = selected scheme (C CGW, K KGW, U Unigram, H HCW, SW SimplexWater, P PMark).}
+\begin{tabular}{lcccccccccccccccccc}
+\toprule
+ & \multicolumn{3}{c}{No attack} & \multicolumn{3}{c}{DIPPER ($\hat\varepsilon=0.25$)} & \multicolumn{3}{c}{OPT-2.7B ($\hat\varepsilon=0.17$)} & \multicolumn{3}{c}{WM-removal ($\hat\varepsilon=0.19$)} & \multicolumn{3}{c}{Synonym ($\hat\varepsilon=0.16$)} & \multicolumn{3}{c}{Back-trans. ($\hat\varepsilon=0.39$)} \\
+Method & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ \\
+\midrule
+KGW$^{\text{B}}$ & .986 & .83 & 17.4 & .965 & .53 & 18.3 & .980 & .79 & 17.6 & .980 & .78 & 18.1 & .976 & .59 & 23.3 & .960 & .51 & 19.3 \\
+Unigram$^{\text{B}}$ & .997 & .97 & 18.8 & .990 & .85 & 19.3 & .994 & .93 & 19.3 & .993 & .93 & 19.1 & .995 & .93 & 23.4 & .982 & .67 & 20.7 \\
+HCW$^{\text{F}}$ & 1.000 & 1.00 & 12.1 & .824 & .21 & 14.7 & .992 & .91 & 13.7 & .990 & .89 & 13.2 & .731 & .05 & 17.9 & .836 & .42 & 15.4 \\
+SimplexWater$^{\text{F}}$ & .993 & .91 & 12.0 & .984 & .81 & 14.3 & .993 & .93 & 13.8 & .993 & .91 & 13.8 & .988 & .83 & 17.4 & .986 & .78 & 15.5 \\
+PMark$^{\text{S}}$ & .976 & .87 & 11.7 & .846 & .23 & 11.4 & .888 & .63 & 11.0 & .842 & .59 & 11.1 & .957 & .73 & 18.4 & .856 & .61 & 11.7 \\
+CGW$^{\text{D}}$ & .972 & .91 & 11.2 & .331 & .00 & 13.7 & .408 & .07 & 12.9 & .428 & .07 & 12.6 & .318 & .00 & 17.1 & .376 & .07 & 14.8 \\
+\midrule
+\textbf{Hybrid}$^\star$ & .972$^{\text{C}}$ & .91 & 11.2 & .846$^{\text{P}}$ & .23 & 11.4 & .888$^{\text{P}}$ & .63 & 11.0 & .842$^{\text{P}}$ & .59 & 11.1 & .957$^{\text{P}}$ & .73 & 18.4 & .856$^{\text{P}}$ & .61 & 11.7 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{2.5pt}
+\caption{Llama-2-7B, LFQA high-entropy prompt set ($n=150$ per class). AUC, TPR at 1\% FPR, and keyless $z$. Hybrid$^\star$: selection rule of Section~4; superscript = selected scheme (C CGW, K KGW, U Unigram, H HCW, SW SimplexWater, P PMark).}
+\begin{tabular}{lcccccccccccccccccc}
+\toprule
+ & \multicolumn{3}{c}{No attack} & \multicolumn{3}{c}{DIPPER ($\hat\varepsilon=0.25$)} & \multicolumn{3}{c}{OPT-2.7B ($\hat\varepsilon=0.15$)} & \multicolumn{3}{c}{WM-removal ($\hat\varepsilon=0.17$)} & \multicolumn{3}{c}{Synonym ($\hat\varepsilon=0.16$)} & \multicolumn{3}{c}{Back-trans. ($\hat\varepsilon=0.40$)} \\
+Method & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ \\
+\midrule
+KGW$^{\text{B}}$ & .998 & .99 & 7.8 & .990 & .89 & 8.8 & .997 & .97 & 8.6 & .996 & .95 & 8.2 & .992 & .91 & 15.0 & .993 & .95 & 9.0 \\
+Unigram$^{\text{B}}$ & 1.000 & 1.00 & 11.0 & 1.000 & .99 & 10.5 & 1.000 & 1.00 & 11.3 & 1.000 & 1.00 & 11.2 & 1.000 & 1.00 & 17.2 & 1.000 & .99 & 11.8 \\
+HCW$^{\text{F}}$ & 1.000 & 1.00 & 4.5 & .953 & .13 & 7.2 & .997 & .87 & 6.7 & .997 & .91 & 6.9 & .945 & .02 & 12.0 & .948 & .32 & 8.1 \\
+SimplexWater$^{\text{F}}$ & .999 & .99 & 7.7 & .999 & .98 & 10.3 & .999 & .99 & 9.0 & .999 & .99 & 9.3 & .996 & .99 & 14.2 & .994 & .95 & 11.0 \\
+PMark$^{\text{S}}$ & .977 & .93 & 9.4 & .862 & .51 & 9.8 & .918 & .74 & 8.2 & .917 & .73 & 8.6 & .956 & .84 & 16.9 & .909 & .59 & 9.6 \\
+CGW$^{\text{D}}$ & .993 & .95 & 3.8 & .654 & .00 & 6.5 & .748 & .09 & 6.4 & .778 & .07 & 5.8 & .686 & .00 & 11.3 & .669 & .08 & 8.2 \\
+\midrule
+\textbf{Hybrid}$^\star$ & .993$^{\text{C}}$ & .95 & 3.8 & .862$^{\text{P}}$ & .51 & 9.8 & .918$^{\text{P}}$ & .74 & 8.2 & .917$^{\text{P}}$ & .73 & 8.6 & .956$^{\text{P}}$ & .84 & 16.9 & .909$^{\text{P}}$ & .59 & 9.6 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{2.5pt}
+\caption{Mistral-7B, LFQA low-entropy prompt set ($n=150$ per class). AUC, TPR at 1\% FPR, and keyless $z$. Hybrid$^\star$: selection rule of Section~4; superscript = selected scheme (C CGW, K KGW, U Unigram, H HCW, SW SimplexWater, P PMark).}
+\begin{tabular}{lcccccccccccccccccc}
+\toprule
+ & \multicolumn{3}{c}{No attack} & \multicolumn{3}{c}{DIPPER ($\hat\varepsilon=0.25$)} & \multicolumn{3}{c}{OPT-2.7B ($\hat\varepsilon=0.16$)} & \multicolumn{3}{c}{WM-removal ($\hat\varepsilon=0.19$)} & \multicolumn{3}{c}{Synonym ($\hat\varepsilon=0.15$)} & \multicolumn{3}{c}{Back-trans. ($\hat\varepsilon=0.40$)} \\
+Method & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ \\
+\midrule
+KGW$^{\text{B}}$ & 1.000 & 1.00 & 16.7 & .998 & .90 & 19.0 & 1.000 & .99 & 18.9 & 1.000 & 1.00 & 18.5 & 1.000 & 1.00 & 21.1 & .993 & .89 & 21.1 \\
+Unigram$^{\text{B}}$ & 1.000 & 1.00 & 26.4 & .998 & .93 & 26.6 & 1.000 & 1.00 & 26.8 & 1.000 & .99 & 26.6 & 1.000 & .99 & 30.7 & .995 & .92 & 27.4 \\
+HCW$^{\text{F}}$ & 1.000 & 1.00 & 7.8 & .818 & .19 & 12.1 & .992 & .89 & 11.4 & .993 & .91 & 11.1 & .715 & .07 & 13.3 & .785 & .31 & 14.3 \\
+SimplexWater$^{\text{F}}$ & .999 & .99 & 18.6 & .992 & .87 & 20.2 & .995 & .89 & 19.7 & .997 & .95 & 19.8 & .996 & .91 & 23.2 & .989 & .73 & 21.1 \\
+PMark$^{\text{S}}$ & .977 & .88 & 14.6 & .822 & .25 & 14.2 & .854 & .60 & 13.5 & .839 & .49 & 13.1 & .944 & .70 & 21.6 & .872 & .51 & 14.5 \\
+CGW$^{\text{D}}$ & .974 & .89 & 9.7 & .356 & .00 & 13.6 & .386 & .03 & 13.6 & .426 & .05 & 13.4 & .361 & .00 & 15.2 & .398 & .07 & 16.4 \\
+\midrule
+\textbf{Hybrid}$^\star$ & .974$^{\text{C}}$ & .89 & 9.7 & .822$^{\text{P}}$ & .25 & 14.2 & .854$^{\text{P}}$ & .60 & 13.5 & .839$^{\text{P}}$ & .49 & 13.1 & .944$^{\text{P}}$ & .70 & 21.6 & .872$^{\text{P}}$ & .51 & 14.5 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{2.5pt}
+\caption{Mistral-7B, LFQA high-entropy prompt set ($n=150$ per class). AUC, TPR at 1\% FPR, and keyless $z$. Hybrid$^\star$: selection rule of Section~4; superscript = selected scheme (C CGW, K KGW, U Unigram, H HCW, SW SimplexWater, P PMark).}
+\begin{tabular}{lcccccccccccccccccc}
+\toprule
+ & \multicolumn{3}{c}{No attack} & \multicolumn{3}{c}{DIPPER ($\hat\varepsilon=0.25$)} & \multicolumn{3}{c}{OPT-2.7B ($\hat\varepsilon=0.14$)} & \multicolumn{3}{c}{WM-removal ($\hat\varepsilon=0.17$)} & \multicolumn{3}{c}{Synonym ($\hat\varepsilon=0.16$)} & \multicolumn{3}{c}{Back-trans. ($\hat\varepsilon=0.39$)} \\
+Method & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ & AUC & TPR & $z$ \\
+\midrule
+KGW$^{\text{B}}$ & 1.000 & 1.00 & 13.5 & 1.000 & 1.00 & 16.1 & 1.000 & 1.00 & 16.1 & 1.000 & 1.00 & 16.0 & 1.000 & 1.00 & 20.7 & .999 & .99 & 17.0 \\
+Unigram$^{\text{B}}$ & 1.000 & 1.00 & 23.6 & 1.000 & 1.00 & 24.1 & 1.000 & 1.00 & 23.7 & 1.000 & .99 & 24.0 & 1.000 & 1.00 & 30.8 & 1.000 & 1.00 & 24.1 \\
+HCW$^{\text{F}}$ & 1.000 & 1.00 & 6.4 & .967 & .45 & 10.6 & 1.000 & .99 & 10.0 & 1.000 & .99 & 9.9 & .962 & .48 & 14.4 & .962 & .73 & 12.7 \\
+SimplexWater$^{\text{F}}$ & .999 & .99 & 12.8 & .999 & .99 & 14.0 & .998 & .99 & 13.7 & .998 & .99 & 13.7 & .997 & .99 & 20.8 & .996 & .97 & 14.5 \\
+PMark$^{\text{S}}$ & .991 & .93 & 13.0 & .855 & .41 & 13.6 & .853 & .61 & 11.8 & .879 & .57 & 11.6 & .969 & .85 & 21.6 & .866 & .63 & 12.2 \\
+CGW$^{\text{D}}$ & .991 & .95 & 5.4 & .689 & .05 & 9.4 & .804 & .23 & 9.1 & .763 & .21 & 8.9 & .712 & .09 & 12.9 & .665 & .17 & 11.3 \\
+\midrule
+\textbf{Hybrid}$^\star$ & .991$^{\text{C}}$ & .95 & 5.4 & .855$^{\text{P}}$ & .41 & 13.6 & .853$^{\text{P}}$ & .61 & 11.8 & .879$^{\text{P}}$ & .57 & 11.6 & .969$^{\text{P}}$ & .85 & 21.6 & .866$^{\text{P}}$ & .63 & 12.2 \\
+\bottomrule
+\end{tabular}
+\end{table*}

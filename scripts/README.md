@@ -14,6 +14,7 @@ scripts/<script>.sh
 
 | Script | Purpose |
 | --- | --- |
+| `hybrid_replay_bundle.py` | Build and verify the text-free result bundle and replay the prepared hybrid selections; see [the replay guide](../docs/hybrid_replay.md). |
 | `setup_env.sh` | Install the pipeline dependencies and NLTK corpora, then clone the upstream method repositories. |
 | `fetch_external.sh` | Clone the upstream method repositories at pinned commits into `external/`. |
 | `sync_to_cluster.sh` | Mirror the code and manifests to a remote cluster with `rsync`. |
@@ -38,7 +39,7 @@ editable package installation. The reproduction pipeline resides in `common/`
 and `Llama2-Watermark/`, and is driven through the manifests in
 `experiments/llama2_lfqa_main/` and `experiments/mistral7b_appendix/`. On
 completion, the script prints a `common/validate_experiment.py` invocation for
-validating a manifest. For gated checkpoints (Llama-2), run
+validating a manifest. For gated models (Llama-2), run
 `huggingface-cli login` first, or point `CATCH22_MODEL_*` at local snapshots
 under `CATCH22_HF_CACHE`.
 

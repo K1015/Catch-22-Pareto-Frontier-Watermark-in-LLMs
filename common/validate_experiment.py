@@ -47,6 +47,10 @@ def _load_json(path: Path) -> dict:
 
 def _checks_for_manifest(results_root: Path, manifest) -> list[PathCheck]:
     checks: list[PathCheck] = []
+    share_vanilla_attacks = manifest.extras.get("share_vanilla_attacks") is True
+    shared_negative_root = results_root / str(
+        manifest.extras.get("shared_negative_attack_root", "shared_negative/attacks")
+    )
 
     if manifest.attacks:
         checks.extend(
@@ -55,6 +59,26 @@ def _checks_for_manifest(results_root: Path, manifest) -> list[PathCheck]:
                 PathCheck("vanilla clean summary", results_root / "vanilla" / "summary" / "clean_generation.json", kind="json"),
             ]
         )
+    if share_vanilla_attacks:
+        for attack in manifest.attacks:
+            if attack == "none":
+                continue
+            attack_root = shared_negative_root / attack
+            checks.extend(
+                [
+                    PathCheck(
+                        f"shared attacked negative {attack}",
+                        attack_root / "negative_attacked.jsonl",
+                        manifest.num_samples,
+                        "jsonl",
+                    ),
+                    PathCheck(
+                        f"shared attacked negative summary {attack}",
+                        attack_root / "negative_summary.json",
+                        kind="json",
+                    ),
+                ]
+            )
 
     for method in manifest.methods:
         method_root = results_root / method
@@ -80,11 +104,16 @@ def _checks_for_manifest(results_root: Path, manifest) -> list[PathCheck]:
                 checks.extend(
                     [
                         PathCheck(f"{method} attacked positive {attack}", attack_root / "positive_attacked.jsonl", manifest.num_samples, "jsonl"),
-                        PathCheck(f"{method} attacked negative {attack}", attack_root / "negative_attacked.jsonl", manifest.num_samples, "jsonl"),
                         PathCheck(f"{method} attacked positive summary {attack}", attack_root / "positive_summary.json", kind="json"),
-                        PathCheck(f"{method} attacked negative summary {attack}", attack_root / "negative_summary.json", kind="json"),
                     ]
                 )
+                if not share_vanilla_attacks:
+                    checks.extend(
+                        [
+                            PathCheck(f"{method} attacked negative {attack}", attack_root / "negative_attacked.jsonl", manifest.num_samples, "jsonl"),
+                            PathCheck(f"{method} attacked negative summary {attack}", attack_root / "negative_summary.json", kind="json"),
+                        ]
+                    )
 
     if manifest.table:
         checks.extend(

@@ -171,6 +171,23 @@ class Llama2PMarkLFQA:
             if not next_sentence:
                 break
 
+            # Hard token budget, checked before a sentence is appended so that
+            # accepted sentences stay whole and every row stays within
+            # max_new_tokens, as for the other schemes.
+            candidate_text = " ".join(generated_sentences + [next_sentence]).strip()
+            candidate_ids = self.tokenizer.encode(candidate_text, add_special_tokens=False)
+            truncated_sentence = False
+            if len(candidate_ids) > max_new_tokens:
+                if generated_sentences:
+                    break
+                # A first sentence longer than the budget is truncated to it, so
+                # the row still carries a completion of comparable length.
+                head_ids = self.tokenizer.encode(next_sentence, add_special_tokens=False)[:max_new_tokens]
+                next_sentence = self.tokenizer.decode(head_ids, skip_special_tokens=True).strip()
+                truncated_sentence = True
+                if not next_sentence:
+                    break
+
             generated_sentences.append(next_sentence)
             sentence_logs.append(
                 {
@@ -178,9 +195,13 @@ class Llama2PMarkLFQA:
                     "rand_flag": next_sample.get("rand_flag"),
                     "select_num": next_sample.get("select_num"),
                     "total_num": next_sample.get("total_num"),
+                    "truncated_to_budget": truncated_sentence,
                 }
             )
             rolling_prompt = f"{rolling_prompt} {next_sentence}".strip()
+
+            if truncated_sentence:
+                break
 
             completion_text = " ".join(generated_sentences).strip()
             completion_ids = self.tokenizer.encode(completion_text, add_special_tokens=False)

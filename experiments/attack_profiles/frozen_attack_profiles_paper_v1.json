@@ -1,0 +1,371 @@
+{
+ "schema_version": 1,
+ "status": "frozen",
+ "profile_version": 2,
+ "protocol_id": "llama2-main-calibrated-v1",
+ "source_model": "meta-llama/Llama-2-7b-hf",
+ "selection_policy": "min |realized-target| among edit-rate-CONTROLLED candidates, watermark-blind on vanilla text; controlled candidates are preferred over uncontrolled ones that merely land near target on the split",
+ "profiles": {
+  "dipper": {
+   "sentence_coverage": 1.0,
+   "lexical_diversity": 40,
+   "order_diversity": 0,
+   "sent_interval": 3,
+   "top_p": 0.75,
+   "temperature": 1.0,
+   "edit_rate_control": "token-hunks",
+   "edit_rate_tolerance": 0.02,
+   "target_edit_rate": 0.25,
+   "calibrated_realized_edit_rate": 0.2517125304703629,
+   "calibration_candidate_id": "full_hunk_projection"
+  },
+  "opt": {
+   "sentence_coverage": 1.0,
+   "prompt_variant": "minimal",
+   "max_length_ratio": 1.1,
+   "min_new_tokens": 32,
+   "temperature": 0.7,
+   "top_p": 0.9,
+   "edit_rate_control": "token-hunks",
+   "edit_rate_tolerance": 0.02,
+   "target_edit_rate": 0.18,
+   "calibrated_realized_edit_rate": 0.15110065100415768,
+   "calibration_candidate_id": "opt__ctl18",
+   "calibration_round": 2,
+   "paper_target_edit_rate": 0.15
+  },
+  "wm-removal": {
+   "sentence_coverage": 1.0,
+   "prompt_variant": "minimal",
+   "max_length_ratio": 1.1,
+   "min_new_tokens": 32,
+   "temperature": 0.7,
+   "top_p": 0.9,
+   "edit_rate_control": "token-hunks",
+   "edit_rate_tolerance": 0.02,
+   "target_edit_rate": 0.2,
+   "calibrated_realized_edit_rate": 0.1577898749676838,
+   "calibration_candidate_id": "wm-removal__ctl20",
+   "calibration_round": 2,
+   "paper_target_edit_rate": 0.15
+  },
+  "synonym": {
+   "requested_edit_rate": 0.12,
+   "target_edit_rate": 0.15,
+   "calibrated_realized_edit_rate": 0.15713766027451556,
+   "calibration_candidate_id": "requested012"
+  },
+  "backtranslation": {
+   "sentence_coverage": 1.0,
+   "num_beams": 4,
+   "max_new_tokens": 384,
+   "edit_rate_control": "token-hunks",
+   "edit_rate_tolerance": 0.02,
+   "target_edit_rate": 0.42,
+   "calibrated_realized_edit_rate": 0.4046689812822876,
+   "calibration_candidate_id": "full_hunk_projection"
+  }
+ },
+ "selection_report": {
+  "dipper": {
+   "target": 0.25,
+   "tolerance": 0.02,
+   "candidates": [
+    {
+     "id": "cov040_lex20",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov040_lex20.json",
+     "realized": 0.16947812121011907,
+     "err": 0.08052187878988093
+    },
+    {
+     "id": "cov050_lex20",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov050_lex20.json",
+     "realized": 0.18086944235909289,
+     "err": 0.06913055764090711
+    },
+    {
+     "id": "cov060_lex20",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov060_lex20.json",
+     "realized": 0.21144287233174147,
+     "err": 0.03855712766825853
+    },
+    {
+     "id": "cov040_lex40",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov040_lex40.json",
+     "realized": 0.22859683138962275,
+     "err": 0.02140316861037725
+    },
+    {
+     "id": "cov050_lex40",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov050_lex40.json",
+     "realized": 0.256393034525539,
+     "err": 0.006393034525539021
+    },
+    {
+     "id": "cov060_lex40",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__cov060_lex40.json",
+     "realized": 0.28620396509287843,
+     "err": 0.03620396509287843
+    },
+    {
+     "id": "full_hunk_projection",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/dipper__full_hunk_projection.json",
+     "realized": 0.2517125304703629,
+     "err": 0.0017125304703629052
+    }
+   ],
+   "winner": "full_hunk_projection",
+   "within_tolerance": true
+  },
+  "opt": {
+   "target": 0.15,
+   "tolerance": 0.02,
+   "candidates": [
+    {
+     "id": "cov015_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/opt__cov015_minimal.json",
+     "realized": 0.13294722291061156,
+     "err": 0.017052777089388432
+    },
+    {
+     "id": "cov020_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/opt__cov020_minimal.json",
+     "realized": 0.14015476736699387,
+     "err": 0.009845232633006129
+    },
+    {
+     "id": "cov025_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/opt__cov025_minimal.json",
+     "realized": 0.18714806870604017,
+     "err": 0.03714806870604018
+    },
+    {
+     "id": "full_hunk_projection",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/opt__full_hunk_projection.json",
+     "realized": 0.12158925209181089,
+     "err": 0.028410747908189107
+    }
+   ],
+   "winner": "cov020_minimal",
+   "within_tolerance": true,
+   "round2": {
+    "winner": "opt__ctl18",
+    "realized": 0.15110065100415768,
+    "control_target": null,
+    "rationale": "Round 1 picked an UNCONTROLLED candidate that sat near 0.15 on the 100-row split but drifted to ~0.24 at 500 rows. Round 2 keeps token-hunk edit-rate control and raises the control target to compensate for hunk quantization; realized rate tracks the control target monotonically, so the mean is regulated rather than incidental.",
+    "validated_rows": 200
+   }
+  },
+  "wm-removal": {
+   "target": 0.15,
+   "tolerance": 0.02,
+   "candidates": [
+    {
+     "id": "cov015_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/wm-removal__cov015_minimal.json",
+     "realized": 0.1468030148303806,
+     "err": 0.0031969851696193874
+    },
+    {
+     "id": "cov020_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/wm-removal__cov020_minimal.json",
+     "realized": 0.1593127512609551,
+     "err": 0.009312751260955099
+    },
+    {
+     "id": "cov025_minimal",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/wm-removal__cov025_minimal.json",
+     "realized": 0.1849988952778163,
+     "err": 0.0349988952778163
+    },
+    {
+     "id": "full_hunk_projection",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/wm-removal__full_hunk_projection.json",
+     "realized": 0.1222125968442146,
+     "err": 0.0277874031557854
+    }
+   ],
+   "winner": "cov015_minimal",
+   "within_tolerance": true,
+   "round2": {
+    "winner": "wm-removal__ctl20",
+    "realized": 0.1577898749676838,
+    "control_target": null,
+    "rationale": "Round 1 picked an UNCONTROLLED candidate that sat near 0.15 on the 100-row split but drifted to ~0.24 at 500 rows. Round 2 keeps token-hunk edit-rate control and raises the control target to compensate for hunk quantization; realized rate tracks the control target monotonically, so the mean is regulated rather than incidental.",
+    "validated_rows": 200
+   }
+  },
+  "synonym": {
+   "target": 0.15,
+   "tolerance": 0.02,
+   "candidates": [
+    {
+     "id": "requested006",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested006.json",
+     "realized": 0.08163144771966724,
+     "err": 0.06836855228033276
+    },
+    {
+     "id": "requested008",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested008.json",
+     "realized": 0.10806302654120754,
+     "err": 0.04193697345879245
+    },
+    {
+     "id": "requested010",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested010.json",
+     "realized": 0.13208073211303806,
+     "err": 0.017919267886961937
+    },
+    {
+     "id": "requested012",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested012.json",
+     "realized": 0.15713766027451556,
+     "err": 0.007137660274515567
+    },
+    {
+     "id": "requested015",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested015.json",
+     "realized": 0.19342399494974596,
+     "err": 0.04342399494974597
+    },
+    {
+     "id": "requested018",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested018.json",
+     "realized": 0.23061796388494016,
+     "err": 0.08061796388494016
+    },
+    {
+     "id": "requested020",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested020.json",
+     "realized": 0.25258240111179114,
+     "err": 0.10258240111179115
+    },
+    {
+     "id": "requested025",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested025.json",
+     "realized": 0.30695368152899105,
+     "err": 0.15695368152899106
+    },
+    {
+     "id": "requested030",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/synonym__requested030.json",
+     "realized": 0.34759519762437874,
+     "err": 0.19759519762437874
+    }
+   ],
+   "winner": "requested012",
+   "within_tolerance": true
+  },
+  "backtranslation": {
+   "target": 0.42,
+   "tolerance": 0.02,
+   "candidates": [
+    {
+     "id": "cov070",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/backtranslation__cov070.json",
+     "realized": 0.28835930815169175,
+     "err": 0.13164069184830823
+    },
+    {
+     "id": "cov080",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/backtranslation__cov080.json",
+     "realized": 0.34034253706095974,
+     "err": 0.07965746293904025
+    },
+    {
+     "id": "cov090",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/backtranslation__cov090.json",
+     "realized": 0.4381731280831327,
+     "err": 0.018173128083132706
+    },
+    {
+     "id": "cov100",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/backtranslation__cov100.json",
+     "realized": 0.5017021491863441,
+     "err": 0.08170214918634416
+    },
+    {
+     "id": "full_hunk_projection",
+     "profile": "results/llama2_main_calibrated_v1/calibration/profiles/backtranslation__full_hunk_projection.json",
+     "realized": 0.4046689812822876,
+     "err": 0.015331018717712364
+    }
+   ],
+   "winner": "full_hunk_projection",
+   "within_tolerance": true
+  }
+ },
+ "verification": {
+  "dipper": {
+   "model_provenance": {
+    "source_model": {
+     "requested_identifier": "meta-llama/Llama-2-7b-hf",
+     "resolved_commit": null
+    },
+    "attack_model": {
+     "requested_identifier": "kalpeshk2011/dipper-paraphraser-xxl",
+     "resolved_commit": "c1fbf7a958a2aab022e9e6f81f7a3139f9e6ee3c"
+    }
+   },
+   "calibration_candidate_id": "full_hunk_projection",
+   "calibration_summary": "runs/dipper__full_hunk_projection/summary.json"
+  },
+  "opt": {
+   "model_provenance": {
+    "source_model": {
+     "requested_identifier": "meta-llama/Llama-2-7b-hf",
+     "resolved_commit": null
+    },
+    "attack_model": {
+     "requested_identifier": "facebook/opt-2.7b",
+     "resolved_commit": "905a4b602cda5c501f1b3a2650a4152680238254"
+    }
+   },
+   "calibration_candidate_id": "opt__ctl18",
+   "calibration_summary": "round2/runs/opt__ctl18/summary.json"
+  },
+  "wm-removal": {
+   "model_provenance": {
+    "source_model": {
+     "requested_identifier": "meta-llama/Llama-2-7b-hf",
+     "resolved_commit": null
+    },
+    "attack_model": {
+     "requested_identifier": "facebook/opt-2.7b",
+     "resolved_commit": "905a4b602cda5c501f1b3a2650a4152680238254"
+    }
+   },
+   "calibration_candidate_id": "wm-removal__ctl20",
+   "calibration_summary": "round2/runs/wm-removal__ctl20/summary.json"
+  },
+  "synonym": {
+   "model_provenance": {
+    "source_model": {
+     "requested_identifier": "meta-llama/Llama-2-7b-hf",
+     "resolved_commit": null
+    }
+   },
+   "calibration_candidate_id": "requested012",
+   "calibration_summary": "runs/synonym__requested012/summary.json"
+  },
+  "backtranslation": {
+   "model_provenance": {
+    "source_model": {
+     "requested_identifier": "meta-llama/Llama-2-7b-hf",
+     "resolved_commit": null
+    },
+    "forward_model": {
+     "requested_identifier": "Helsinki-NLP/opus-mt-en-fr",
+     "resolved_commit": "dd7f6540a7a48a7f4db59e5c0b9c42c8eea67f18"
+    },
+    "backward_model": {
+     "requested_identifier": "Helsinki-NLP/opus-mt-fr-en",
+     "resolved_commit": "c4aed37b318c763fd177aa449b44e3b783cc6c02"
+    }
+   },
+   "calibration_candidate_id": "full_hunk_projection",
+   "calibration_summary": "runs/backtranslation__full_hunk_projection/summary.json"
+  }
+ }
+}

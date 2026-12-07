@@ -18,7 +18,7 @@ The complete definition of this experiment — model, methods, attacks, sampling
 
 The manifest evaluates twelve watermarking methods:
 
-`kgw`, `unigram`, `dipmark`, `hcw`, `heavywater`, `simplexwater`, `semstamp`, `pmark`, `simmark`, `cgw`, `gaussmark`, `hybrid`.
+`kgw`, `unigram`, `dipmark`, `hcw`, `heavywater`, `simplexwater`, `semstamp`, `pmark`, `simmark`, `cgw`, `gaussmark`, and the Hybrid row produced by `common/paper_hybrid_rule.py`.
 
 The [methods table](../../README.md#methods-and-conditions) in the root README lists the corresponding families and references. The `kuditipudi` and `dawa` methods are not included in this track's manifest and are not run here.
 

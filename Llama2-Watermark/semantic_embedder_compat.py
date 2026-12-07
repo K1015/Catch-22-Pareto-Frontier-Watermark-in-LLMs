@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoModel, AutoTokenizer
 
+from common.exact_stack import resolve_model_reference
 from watermark_rebuild_common import load_tokenizer_compat
 
 
@@ -172,6 +173,9 @@ def load_semantic_embedder(model_name: str, device: str = "cpu", backend: str = 
 
 
 def resolve_cached_snapshot(model_name: str) -> str:
+    exact_model_ref = resolve_model_reference(model_name)
+    if exact_model_ref != model_name:
+        return exact_model_ref
     model_path = Path(model_name).expanduser()
     if model_path.exists():
         return str(model_path)

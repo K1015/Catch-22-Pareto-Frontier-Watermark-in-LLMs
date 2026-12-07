@@ -16,6 +16,8 @@ from typing import Dict, Optional
 import numpy as np
 import torch
 
+from common.exact_stack import resolve_model_reference
+
 
 ROOT = Path(__file__).resolve().parents[1]
 WATERMARK_DIR = ROOT / "Llama2-Watermark"
@@ -36,7 +38,6 @@ SCRIPT_PATHS = {
     "semstamp": "llama2_SemStamp_inference_LFQA.py",
     "simmark": "llama2_SimMark_inference_LFQA.py",
     "simplexwater": "llama2_SimplexWater_inference_LFQA.py",
-    "hybrid": "llama2_Hybrid_inference_LFQA.py",
 }
 
 MODULE_CACHE: Dict[str, object] = {}
@@ -129,6 +130,8 @@ class WatermarkExperimentAdapter:
             raise ValueError(f"Unsupported method {method}. Available: {sorted(SCRIPT_PATHS)}")
 
         self.method = method
+        self.requested_model_name = model_name
+        model_name = resolve_model_reference(model_name)
         self.model_name = model_name
         self.seed = seed
         self.load_in_4bit = load_in_4bit
@@ -238,13 +241,9 @@ class WatermarkExperimentAdapter:
                 **self.method_kwargs,
             )
         else:
-            hybrid_kwargs = dict(self.method_kwargs)
-            hybrid_kwargs.setdefault("noise_level", noise_level)
-            self.runner = module.HybridWatermarkedLLM(
-                model_name=model_name,
-                load_in_4bit=load_in_4bit,
-                **hybrid_kwargs,
-            )
+            # The Hybrid row is assembled by common/paper_hybrid_rule.py from the
+            # per-scheme results; it has no generation runner of its own.
+            raise ValueError(f"No generation runner for method {method!r}.")
 
         self.tokenizer = self.runner.tokenizer
         self.model = getattr(self.runner, "model", None)
@@ -482,13 +481,7 @@ class WatermarkExperimentAdapter:
                 generation_metadata=metadata,
             )
         else:
-            text, detection = self.runner.generate(
-                prompt=prompt,
-                max_new_tokens=max_new_tokens,
-                temperature=temperature,
-                watermark=True,
-                detect_watermark=not skip_inline_detection,
-            )
+            raise ValueError(f"No generation runner for method {self.method!r}.")
 
         metadata.setdefault("temperature", float(temperature))
         metadata.setdefault("top_p", float(top_p))
@@ -530,14 +523,9 @@ class WatermarkExperimentAdapter:
         elif self.method == "unigram":
             detection = self.runner.detector.detect(text, self.tokenizer)
         elif self.method == "dipmark":
-            detection = self.runner.detect_with_prompt(
-                prompt=prompt,
-                generated_text=text,
-                completion_token_ids=completion_token_ids,
-                temperature=max(temperature, 1e-3),
-                top_p=top_p,
-                top_k=top_k,
-            )
+            # DiPMark is scored with its green-membership z-statistic, a function
+            # of (prompt, text, key) independent of generation-time sampling.
+            detection = self._detect_dipmark(prompt, text)
         elif self.method == "hcw":
             detection = self.runner.detect_with_prompt(
                 prompt=prompt,
@@ -602,7 +590,7 @@ class WatermarkExperimentAdapter:
                 generation_metadata=generation_metadata,
             )
         else:
-            detection = self._detect_hybrid(text)
+            raise ValueError(f"No detector for method {self.method!r}.")
 
         output = dict(detection)
         output.setdefault("num_tokens", len(self.tokenizer.encode(text, add_special_tokens=False)))
@@ -628,14 +616,6 @@ class WatermarkExperimentAdapter:
         np.random.seed(self._stable_seed(self.method, text))
         try:
             return self.runner.watermark.compute_detection_score(tokens, method=self.runner.method)
-        finally:
-            np.random.set_state(state)
-
-    def _detect_hybrid(self, text: str) -> Dict:
-        state = np.random.get_state()
-        np.random.seed(self._stable_seed(self.method, text))
-        try:
-            return self.runner.watermark.detect(text, self.tokenizer)
         finally:
             np.random.set_state(state)
 

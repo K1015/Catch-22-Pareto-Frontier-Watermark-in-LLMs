@@ -1,9 +1,19 @@
 """
 Llama 2 / CodeLlama with a GaussMark structural watermark.
+
+Key generation (GAUSSMARK_KEY_DEVICE, or the ``key_device`` argument):
+  cpu   (default) the Gaussian key is drawn with a seeded CPU generator and then moved to the
+        model's device, so the same seed gives the same key on every GPU model and on CPU.
+  cuda  the key is drawn with the CUDA generator on the model's device. PyTorch fills a large
+        tensor differently on GPUs with different multiprocessor counts, so this key depends on
+        the GPU model; it is the mode the stored GaussMark results were produced with (V100).
+Each generated row records the key mode and the key's SHA-256; detection checks both.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 from dataclasses import dataclass
 from typing import Dict, Optional
 
@@ -11,6 +21,21 @@ import torch
 from scipy.stats import norm
 
 from watermark_rebuild_common import load_model_and_tokenizer, make_generator
+
+KEY_DEVICES = ("cpu", "cuda")
+
+
+def key_fingerprint(key: torch.Tensor) -> str:
+    """SHA-256 of the key as float16 bytes (row-major), independent of where it lives."""
+    data = key.detach().to(device="cpu", dtype=torch.float16).contiguous().numpy().tobytes()
+    return hashlib.sha256(data).hexdigest()
+
+
+def resolve_key_device(key_device: Optional[str] = None) -> str:
+    mode = (key_device or os.environ.get("GAUSSMARK_KEY_DEVICE") or "cpu").strip().lower()
+    if mode not in KEY_DEVICES:
+        raise ValueError(f"GaussMark key device must be one of {KEY_DEVICES}, got {mode!r}.")
+    return mode
 
 
 @dataclass(frozen=True)
@@ -39,10 +64,16 @@ class GaussMarkWatermarker:
         sigma: float = 0.05,
         alpha: float = 0.05,
         detection_max_length: int = 128,
+        key_device: Optional[str] = None,
     ):
         del load_in_8bit, load_in_4bit
 
         self.model_name = model_name
+        self.key_device = resolve_key_device(key_device)
+        # Rows use per-row key seeds: keep only the current key tensor (11008 x 4096) and
+        # remember every seed's fingerprint.
+        self._key_cache: Dict[int, torch.Tensor] = {}
+        self._key_sha: Dict[int, str] = {}
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.config = GaussMarkConfig(
             watermark_layer=watermark_layer,
@@ -77,7 +108,7 @@ class GaussMarkWatermarker:
             "GaussMark parameters: "
             f"layer={self.config.watermark_layer}, "
             f"component={self.config.watermark_component}, "
-            f"sigma={self.config.sigma}, alpha={self.config.alpha}"
+            f"sigma={self.config.sigma}, alpha={self.config.alpha}, key_device={self.key_device}"
         )
 
     def _get_target_weight(self) -> torch.nn.Parameter:
@@ -92,13 +123,28 @@ class GaussMarkWatermarker:
         raise ValueError(f"Unsupported watermark component: {component}")
 
     def generate_key(self, seed: int) -> torch.Tensor:
-        generator = make_generator(seed, self.target_weight.device)
-        return torch.randn(
-            self.target_weight.shape,
-            generator=generator,
-            device=self.target_weight.device,
-            dtype=self.target_weight.dtype,
-        ) * self.config.sigma
+        seed = int(seed)
+        cached = self._key_cache.get(seed)
+        if cached is not None:
+            return cached
+        shape, device, dtype = self.target_weight.shape, self.target_weight.device, self.target_weight.dtype
+        if self.key_device == "cpu":
+            generator = torch.Generator(device="cpu")
+            generator.manual_seed(seed)
+            key = torch.randn(shape, generator=generator, dtype=torch.float32) * self.config.sigma
+            key = key.to(device=device, dtype=dtype)
+        else:
+            generator = make_generator(seed, device)
+            key = torch.randn(shape, generator=generator, device=device, dtype=dtype) * self.config.sigma
+        self._key_cache = {seed: key}
+        self._key_sha[seed] = key_fingerprint(key)
+        return key
+
+    def key_sha256(self, seed: int) -> str:
+        seed = int(seed)
+        if seed not in self._key_sha:
+            self.generate_key(seed)
+        return self._key_sha[seed]
 
     def apply_watermark(self, key: torch.Tensor) -> None:
         self.target_weight.data = self.original_weight + key.to(
@@ -146,6 +192,8 @@ class GaussMarkWatermarker:
             self.last_completion_token_ids = completion_ids
             self.last_generation_metadata = {
                 "gaussmark_key_seed": int(key_seed),
+                "gaussmark_key_device": self.key_device,
+                "gaussmark_key_sha256": self.key_sha256(int(key_seed)),
                 "watermark_layer": int(self.config.watermark_layer),
                 "watermark_component": self.config.watermark_component,
                 "sigma": float(self.config.sigma),
@@ -228,24 +276,34 @@ class GaussMarkWatermarker:
         generation_metadata: Optional[Dict[str, object]] = None,
     ) -> Dict[str, object]:
         metadata = dict(generation_metadata or {})
+        # Rows without a stored key seed (unwatermarked text) are scored with
+        # the run key, so both classes are scored with the same test statistic.
         key_seed = metadata.get("gaussmark_key_seed")
+        row_key_device = metadata.get("gaussmark_key_device")
+        row_key_sha = metadata.get("gaussmark_key_sha256")
+        if key_seed is not None and row_key_device is None and self.key_device != "cuda":
+            raise ValueError(
+                "This row carries a GaussMark key seed without a key mode, i.e. it was generated with "
+                "the CUDA-drawn key. Score it with GAUSSMARK_KEY_DEVICE=cuda on the GPU model that "
+                "generated it."
+            )
+        if row_key_device is not None and row_key_device != self.key_device:
+            raise ValueError(
+                f"Row was generated with GaussMark key mode {row_key_device!r}; this scorer uses "
+                f"{self.key_device!r}. Set GAUSSMARK_KEY_DEVICE={row_key_device}."
+            )
+        if key_seed is None:
+            key_seed = 1234
         threshold = float(norm.ppf(1.0 - self.config.alpha))
         num_tokens = len(self.tokenizer.encode(generated_text, add_special_tokens=False))
 
-        if key_seed is None:
-            return {
-                "is_watermarked": False,
-                "score": 0.0,
-                "z_score": 0.0,
-                "test_statistic": 0.0,
-                "p_value": 1.0,
-                "threshold": threshold,
-                "alpha": float(self.config.alpha),
-                "num_tokens": int(num_tokens),
-                "error": "missing_gaussmark_key_seed",
-            }
-
         key = self.generate_key(int(key_seed))
+        key_sha = self.key_sha256(int(key_seed))
+        if row_key_sha is not None and row_key_sha != key_sha:
+            raise ValueError(
+                f"GaussMark key fingerprint mismatch for seed {key_seed}: row {row_key_sha[:12]}, "
+                f"scorer {key_sha[:12]} (key mode {self.key_device})."
+            )
         test_statistic = float(self.compute_test_statistic(prompt, generated_text, key))
         p_value = float(1.0 - norm.cdf(test_statistic))
         return {
@@ -258,6 +316,8 @@ class GaussMarkWatermarker:
             "alpha": float(self.config.alpha),
             "num_tokens": int(num_tokens),
             "gaussmark_key_seed": int(key_seed),
+            "gaussmark_key_device": self.key_device,
+            "gaussmark_key_sha256": key_sha,
         }
 
 

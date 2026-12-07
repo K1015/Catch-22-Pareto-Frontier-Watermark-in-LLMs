@@ -11,13 +11,14 @@ env.sh
 .env
 
 # Upstream method repos are fetched by scripts/fetch_external.sh
-external/
+/external/
 
 # Model / dataset caches and run artifacts (driven by CATCH22_* macros)
-hf_cache/
-outputs/
-results/
-logs/
+/artifacts/
+/hf_cache/
+/outputs/
+/results/
+/logs/
 *.log
 
 # OS

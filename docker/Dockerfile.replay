@@ -1,0 +1,12 @@
+# CPU image for the text-free hybrid replay bundle.
+FROM python:3.11.7-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+COPY docker/requirements.replay.txt /tmp/requirements.replay.txt
+RUN pip install -r /tmp/requirements.replay.txt
+WORKDIR /opt/catch22
+COPY common /opt/catch22/common
+COPY scripts /opt/catch22/scripts
+ENV PYTHONPATH=/opt/catch22
+ENTRYPOINT ["python", "/opt/catch22/scripts/hybrid_replay_bundle.py"]
+CMD ["--help"]

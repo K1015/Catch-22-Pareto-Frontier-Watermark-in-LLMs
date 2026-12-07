@@ -11,7 +11,7 @@ model-agnostic. The model is selected per run through the manifest `model_name`
 field, which resolves to the `CATCH22_MODEL_LLAMA2` and `CATCH22_MODEL_MISTRAL`
 macros defined in `env.sh`. The same files therefore back both the Llama-2-7B
 main experiment (`experiments/llama2_lfqa_main/`) and the Mistral-7B appendix
-experiment (`experiments/mistral7b_appendix/`). No checkpoint is hard-coded in
+experiment (`experiments/mistral7b_appendix/`). No model is hard-coded in
 this directory.
 
 ## Method files
@@ -34,7 +34,8 @@ Each file exposes a wrapper consumed by `common/watermark_adapters.py`:
 | `llama2_PMark_inference_LFQA.py` | `pmark` |
 | `llama2_SemStamp_inference_LFQA.py` | `semstamp` |
 | `llama2_SimMark_inference_LFQA.py` | `simmark` |
-| `llama2_Hybrid_inference_LFQA.py` | `hybrid` (ours) |
+
+The hybrid is not a generator; it is assembled from these schemes' results by `common/paper_hybrid_rule.py`.
 
 `heavywater` and `simplexwater` are re-export shims: both delegate to the shared
 implementation in `llama2_HeavySimplex_inference_common.py`.

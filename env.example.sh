@@ -11,8 +11,7 @@
 #
 # Every path and site-specific setting used by the Python pipeline and the
 # SLURM launchers is derived from the CATCH22_* variables below. Nothing in
-# this repository hard-codes a user name, cluster name, or absolute path:
-# the experiments run entirely from the values you set here.
+# host-specific paths and scheduler values come from this configuration.
 #
 # `env.sh` is git-ignored so your local paths never get committed.
 # ---------------------------------------------------------------------------
@@ -44,6 +43,10 @@ CATCH22_CONDA_SH="${CATCH22_CONDA_SH:-$HOME/miniconda3/etc/profile.d/conda.sh}"
 CATCH22_CONDA_ENV="${CATCH22_CONDA_ENV:-catch22}"
 CATCH22_PYTHON="${CATCH22_PYTHON:-python3}"
 
+# GaussMark key: cpu (default; same key on every GPU) or cuda (key of the stored
+# GaussMark results, re-scored on the GPU model that generated them).
+GAUSSMARK_KEY_DEVICE="${GAUSSMARK_KEY_DEVICE:-cpu}"
+
 # --- Models (Hugging Face IDs or local snapshot paths) ---------------------
 # Set these to local snapshot directories under $CATCH22_HF_CACHE if your
 # compute nodes have no internet access.
@@ -70,7 +73,7 @@ CATCH22_SLURM_MAX_GPU_SHORT_JOBS="${CATCH22_SLURM_MAX_GPU_SHORT_JOBS:-2}"
 CATCH22_SLURM_MAX_CPU_JOBS="${CATCH22_SLURM_MAX_CPU_JOBS:-8}"
 
 # --- Optional: remote sync target for `scripts/sync_to_cluster.sh` ---------
-# Format: user@host:/absolute/path/on/cluster/  -- leave empty if unused.
+# Format: user@host:project/  -- leave empty if unused.
 CATCH22_REMOTE="${CATCH22_REMOTE:-}"
 
 set +a

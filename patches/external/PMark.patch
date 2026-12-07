@@ -1,0 +1,463 @@
+diff --git a/detect.py b/detect.py
+index 27a5f33..b6a733c 100644
+--- a/detect.py
++++ b/detect.py
+@@ -5,14 +5,28 @@ import torch
+ from tqdm import tqdm
+ import argparse
+ 
+-from nltk.tokenize import sent_tokenize
++import re
+ from sentence_transformers import SentenceTransformer
+-from vllm import LLM
++try:
++    from vllm import LLM
++except Exception:  # pragma: no cover - optional vLLM dependency
++    LLM = None
+ from transformers import AutoTokenizer, AutoModelForCausalLM
+ 
+ from utils.detect import detect_paragraph
+ from utils.rand import secret_mbit
+ 
++try:
++    from nltk.tokenize import sent_tokenize as nltk_sent_tokenize
++except Exception:  # pragma: no cover - optional nltk dependency
++    nltk_sent_tokenize = None
++
++
++def sent_tokenize(text: str):
++    if nltk_sent_tokenize is not None:
++        return nltk_sent_tokenize(text)
++    return [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()]
++
+ 
+ if __name__ == "__main__":
+     parser = argparse.ArgumentParser()
+@@ -44,6 +58,8 @@ if __name__ == "__main__":
+     if args.backend=="hf":
+         model=AutoModelForCausalLM.from_pretrained(args.model_name,torch_dtype="auto").eval().to("cuda")
+     elif args.backend=="vllm":
++        if LLM is None:
++            raise ImportError("vllm is required for backend='vllm'")
+         # os.environ["CUDA_VISIBLE_DEVICES"] = args.device0
+         llm = LLM(model=args.model_name, gpu_memory_utilization=0.7, tensor_parallel_size=1)
+     elif args.backend=="openai":
+@@ -64,8 +80,7 @@ if __name__ == "__main__":
+     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer_name)
+     if tokenizer.pad_token is None:
+         tokenizer.pad_token = tokenizer.eos_token
+-    if args.msig>1:
+-        secret_mbit.set_signum(args.msig)
++    secret_mbit.set_signum(max(int(args.msig), 1))
+     if args.median_method=="hd":
+         args.dedup=False
+ 
+@@ -125,4 +140,4 @@ if __name__ == "__main__":
+             json.dump(res_log, f, ensure_ascii=False, indent=4)
+ 
+     print("----------------")
+-    print("Finished!!!")
+\ No newline at end of file
++    print("Finished!!!")
+diff --git a/pmark.py b/pmark.py
+index 78f1ba2..51af2d8 100644
+--- a/pmark.py
++++ b/pmark.py
+@@ -1,16 +1,30 @@
+ # from datasets import load_dataset, load_from_disk
+-from vllm import LLM
++try:
++    from vllm import LLM
++except Exception:  # pragma: no cover - optional vLLM dependency
++    LLM = None
+ from transformers import AutoTokenizer, AutoModelForCausalLM
+ from utils.sample import speculative_sample_next_sentence, sample_next_sentence_msignal, secret_mbit
+ import torch
+ import json
+ import os
+ from tqdm import tqdm
+-from nltk.tokenize import sent_tokenize
++import re
+ from datasets import load_from_disk
+ import argparse
+ from sentence_transformers import SentenceTransformer
+ 
++try:
++    from nltk.tokenize import sent_tokenize as nltk_sent_tokenize
++except Exception:  # pragma: no cover - optional nltk dependency
++    nltk_sent_tokenize = None
++
++
++def sent_tokenize(text: str):
++    if nltk_sent_tokenize is not None:
++        return nltk_sent_tokenize(text)
++    return [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()]
++
+ if __name__ == "__main__":
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--num_samples", type=int, default=64)
+@@ -40,6 +54,8 @@ if __name__ == "__main__":
+         model_path=args.model_path
+         model=AutoModelForCausalLM.from_pretrained(model_path,torch_dtype="auto").eval().to("cuda")
+     elif args.backend=="vllm":
++        if LLM is None:
++            raise ImportError("vllm is required for backend='vllm'")
+         # os.environ["CUDA_VISIBLE_DEVICES"] = args.device0
+         llm = LLM(model=args.model_path, gpu_memory_utilization=0.8, tensor_parallel_size=1)
+     elif args.backend=="openai":
+@@ -66,12 +82,13 @@ if __name__ == "__main__":
+         embedder=SentenceTransformer(args.embedder_path, device="cuda")
+ 
+     if args.fast_llm:
++        if LLM is None:
++            raise ImportError("vllm is required when using --fast_llm")
+         os.environ["CUDA_VISIBLE_DEVICES"] = args.device1
+         fast_llm = LLM(model=args.fast_llm, gpu_memory_utilization=0.8, tensor_parallel_size=1)
+     
+     # init random seeds
+-    if args.msig>1:
+-        secret_mbit.set_signum(args.msig)
++    secret_mbit.set_signum(max(int(args.msig), 1))
+     if args.median_method=="hd":
+         args.dedup=False
+ 
+@@ -119,4 +136,4 @@ if __name__ == "__main__":
+         print("******************")
+         os.makedirs(f"{args.log_dir}", exist_ok=True)
+         with open(f"{args.log_dir}/{i}.json", "w", encoding="utf-8") as f:
+-            json.dump(generated_log, f, ensure_ascii=False, indent=4)
+\ No newline at end of file
++            json.dump(generated_log, f, ensure_ascii=False, indent=4)
+diff --git a/utils/detect.py b/utils/detect.py
+index cf61708..cd37c24 100644
+--- a/utils/detect.py
++++ b/utils/detect.py
+@@ -3,12 +3,25 @@ import numpy as np
+ from scipy import stats
+ import math
+ 
+-from utils.sample import get_cosine_similarities, get_text_embeddings,  generate_next_sentences_vllm, generate_next_sentences_hf
++from utils.sample import (
++    get_cosine_similarities,
++    get_text_embeddings,
++    generate_next_sentences_api,
++    generate_next_sentences_vllm,
++    generate_next_sentences_hf,
++)
+ from utils.rand import secret_sbit, get_median, get_random_vector, get_random_vectors, secret_mbit
+ 
+-def within_green(curr_sen, prompt, rand_flag, llm, embedder, num_samples, api_base=None, model_name=None, pivot="rand", median_method="torch", debug=False, dedup=False):
++def within_green(curr_sen, prompt, rand_flag, llm, embedder, num_samples, api_base=None, model_name=None, pivot="rand", median_method="torch", debug=False, dedup=False, model=None, tokenizer=None):
+     for _ in range(3):
+-        sampled_texts = generate_next_sentences_vllm(prompt=prompt, llm=llm, num_samples=num_samples, dedup=dedup)
++        if model is not None and tokenizer is not None:
++            sampled_texts = generate_next_sentences_hf(prompt=prompt, model=model, tokenizer=tokenizer, num_sentences=num_samples, dedup=dedup)
++        elif llm is not None:
++            sampled_texts = generate_next_sentences_vllm(prompt=prompt, llm=llm, num_samples=num_samples, dedup=dedup)
++        elif api_base is not None:
++            sampled_texts = generate_next_sentences_api(prompt=prompt, num_samples=num_samples, model_name=model_name, openai_api_base=api_base, dedup=dedup)
++        else:
++            sampled_texts = []
+         if len(sampled_texts)>0:
+             break
+     if len(sampled_texts)==0:
+@@ -122,8 +135,8 @@ def detect_paragraph(sentences, num_samples=None, api_base=None, model_name=None
+         curr_sen = sentences[i]
+         prompt = " ".join(sentences[:i])
+         if msig<=1:
+-            rand_flag=secret_sbit[i]
+-            res = within_green(curr_sen=sentences[i], prompt=prompt, rand_flag=rand_flag, llm=llm, embedder=embedder, num_samples=num_samples, api_base=api_base, model_name=model_name, pivot=pivot, median_method=median_method, debug= False, dedup=dedup)
++            rand_flag=secret_sbit[i % len(secret_sbit)]
++            res = within_green(curr_sen=sentences[i], prompt=prompt, rand_flag=rand_flag, llm=llm, embedder=embedder, num_samples=num_samples, api_base=api_base, model_name=model_name, pivot=pivot, median_method=median_method, debug= False, dedup=dedup, model=model, tokenizer=tokenizer)
+         else:
+             rand_flags=secret_mbit[i]
+             res = within_green_msig(curr_sen=sentences[i], prompt=prompt, rand_flags=rand_flags, llm=llm, embedder=embedder, num_samples=num_samples, median_method=median_method, debug= False, dedup=dedup, model=model, tokenizer=tokenizer)
+@@ -135,4 +148,4 @@ def detect_paragraph(sentences, num_samples=None, api_base=None, model_name=None
+     except:
+         is_watermarked, z_score, p_value = False, 0.0, 1.0
+     res={"within_greens":within_greens,"is_watermarked":is_watermarked,"z_score":z_score,"p_value":p_value, "detect_logs":detect_logs}
+-    return res
+\ No newline at end of file
++    return res
+diff --git a/utils/rand.py b/utils/rand.py
+index 7f617f2..2c40a85 100644
+--- a/utils/rand.py
++++ b/utils/rand.py
+@@ -3,6 +3,7 @@ import time
+ import random
+ import hashlib
+ import json
++from pathlib import Path
+ import torch
+ import numpy as np 
+ from typing import List
+@@ -12,15 +13,22 @@ import copy
+ #########################
+ # Random utils
+ #########################
+-with open("secret_mbit.json",'r') as f:
+-    secret_sbit = json.load(f)
++PMARK_ROOT = Path(__file__).resolve().parents[1]
++SECRET_BITS_PATH = PMARK_ROOT / "secret_mbit.json"
++
++
++def _load_secret_bits() -> list[int]:
++    with SECRET_BITS_PATH.open("r", encoding="utf-8") as handle:
++        return json.load(handle)
++
++
++secret_sbit = _load_secret_bits()
+ 
+ class SecretBits:
+     def __init__(self):
+-        with open("secret_mbit.json",'r') as f:
+-            self.data = json.load(f)
+-            self.signum=1
+-            self.secret_bits=copy.deepcopy(self.data)
++        self.data = _load_secret_bits()
++        self.signum=1
++        self.secret_bits=copy.deepcopy(self.data)
+             
+     def set_signum(self, signum):
+         self.signum=signum
+@@ -32,6 +40,8 @@ class SecretBits:
+         return self.secret_bits
+     
+     def __getitem__(self, indices):
++        if isinstance(indices, int) and self.secret_bits:
++            return self.secret_bits[indices % len(self.secret_bits)]
+         return self.secret_bits[indices]
+ 
+     def __len__(self):
+@@ -126,4 +136,3 @@ def get_median(dist, method="torch"):
+     else:
+         raise ValueError(f"Unknown median estimation method: {method}")
+     return res
+-
+diff --git a/utils/sample.py b/utils/sample.py
+index f7ab2a7..ed41f6b 100644
+--- a/utils/sample.py
++++ b/utils/sample.py
+@@ -2,19 +2,39 @@ from typing import List
+ import time
+ import random
+ import os
++import re
+ 
+ import torch
+-import matplotlib.pyplot as plt
+-import seaborn as sns
+-from nltk.tokenize import sent_tokenize
+-from openai import OpenAI
++try:
++    from nltk.tokenize import sent_tokenize as nltk_sent_tokenize
++except Exception:  # pragma: no cover - optional nltk dependency
++    nltk_sent_tokenize = None
++try:
++    from openai import OpenAI
++except Exception:  # pragma: no cover - optional OpenAI dependency
++    OpenAI = None
+ from transformers import StoppingCriteria, StoppingCriteriaList
+ from transformers.tokenization_utils import PreTrainedTokenizer
+-from vllm import SamplingParams
++try:
++    from vllm import SamplingParams
++except Exception:  # pragma: no cover - optional vLLM dependency
++    SamplingParams = None
+ import torch.nn.functional as F
+ 
+ from utils.rand import get_random_vector, get_random_vectors, get_median, secret_sbit, secret_mbit
+ 
++
++def _load_plotting():
++    try:
++        import matplotlib
++
++        matplotlib.use(os.environ.get("MPLBACKEND", "Agg"), force=True)
++        import matplotlib.pyplot as plt
++        import seaborn as sns
++    except Exception:  # pragma: no cover - optional plotting dependency
++        return None, None
++    return plt, sns
++
+ #########################
+ # Sentence utils
+ #########################
+@@ -27,9 +47,30 @@ class SentenceEndCriteria(StoppingCriteria):
+         self.current_num_sentences = len(sent_tokenize(current_text))
+ 
+     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor, **kwargs) -> bool:
+-        assert input_ids.size(0) == 1
+-        text = self.tokenizer.decode(input_ids[0], skip_special_tokens=True)
+-        return len(sent_tokenize(text)) > self.current_num_sentences + 1
++        t0 = time.time()
++        target_sentences = self.current_num_sentences + 1
++        decoded = self.tokenizer.batch_decode(input_ids, skip_special_tokens=True)
++        done = all(len(sent_tokenize(text)) > target_sentences for text in decoded)
++        self.criteria_seconds = getattr(self, "criteria_seconds", 0.0) + (time.time() - t0)
++        self.steps = getattr(self, "steps", 0) + 1
++        return done
++
++
++def sent_tokenize(text: str) -> List[str]:
++    if nltk_sent_tokenize is not None:
++        return nltk_sent_tokenize(text)
++    return [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()]
++
++
++def _dedup_preserve_order(items: List[str]) -> List[str]:
++    seen = set()
++    deduped = []
++    for item in items:
++        if item in seen:
++            continue
++        seen.add(item)
++        deduped.append(item)
++    return deduped
+ 
+ def get_text_embeddings(texts: List[str], embedder):
+     embeddings = embedder.encode(texts, convert_to_tensor=True).cpu()
+@@ -53,6 +94,8 @@ def generate_next_sentences_api(
+     """
+     Generate a single sentence using vllm api.
+     """
++    if OpenAI is None:
++        raise ImportError("openai is required for the PMark OpenAI backend")
+     client = OpenAI(
+         api_key=openai_api_key,
+         base_url=openai_api_base,
+@@ -89,7 +132,7 @@ def generate_next_sentences_api(
+                 sentence += '.' 
+             generated_sentences.append(sentence)
+     if dedup:
+-        generated_sentences = list(set(generated_sentences))
++        generated_sentences = _dedup_preserve_order(generated_sentences)
+     return generated_sentences
+ 
+ def generate_next_sentences_vllm(
+@@ -104,6 +147,8 @@ def generate_next_sentences_vllm(
+     """
+     Generate next sentences using the vLLM's llm.generate method.
+     """
++    if SamplingParams is None:
++        raise ImportError("vllm is required for the PMark vLLM backend")
+     sampling_params = SamplingParams(
+         n=num_samples,
+         temperature=temperature,
+@@ -129,7 +174,7 @@ def generate_next_sentences_vllm(
+                     sentence += '.'
+                 generated_sentences.append(sentence)
+     if dedup:
+-        generated_sentences = list(set(generated_sentences))
++        generated_sentences = _dedup_preserve_order(generated_sentences)
+     return generated_sentences
+ 
+ 
+@@ -139,10 +184,44 @@ def generate_next_sentences_hf(model, tokenizer, prompt, num_sentences, debug=Fa
+     stopping_criteria = StoppingCriteriaList([stop_criteria])
+ 
+     generated_texts=[]
+-    for i in range(num_sentences):
++    batch_limit = max(int(os.environ.get("PMARK_HF_BATCH_SIZE", "4")), 1)
++    debug_timing = os.environ.get("PMARK_DEBUG_TIMING") == "1"
++    # Candidate extraction. "first" mirrors the authors' vLLM/OpenAI path
++    # (generate_next_sentences_api): keep only the FIRST new sentence of each
++    # sample, drop samples with no complete new sentence. "chunk" is the old
++    # HF behaviour that kept the whole generated span: measured 60% of accepted
++    # units were multi-sentence, so generation units never matched the
++    # detector's sentence split.
++    sentence_mode = os.environ.get("PMARK_HF_SENTENCE_MODE", "first")
++    prompt_sentence_count = len(sent_tokenize(prompt))
++    rounds = 0
++    max_rounds = 4 * (-(-num_sentences // batch_limit)) + 4   # guard against a loop that keeps dropping
++    while len(generated_texts) < num_sentences:
++        rounds += 1
++        if rounds > max_rounds:
++            print(f"[pmark-warn] generate_next_sentences_hf: {len(generated_texts)}/{num_sentences} candidates after {rounds-1} rounds; stopping", flush=True)
++            break
++        batch_size = min(batch_limit, num_sentences - len(generated_texts))
+         stop_criteria.update(prompt)
++        batched_ids = text_ids.repeat(batch_size, 1)
++        if debug_timing:
++            print(
++                "[pmark-debug] hf-generate-start "
++                f"prompt_tokens={text_ids.size(1)} batch_size={batch_size} "
++                f"generated_so_far={len(generated_texts)} target={num_sentences}",
++                flush=True,
++            )
++        generate_start = time.time()
++        # Per-candidate token cap, mirroring the authors' vLLM/OpenAI path
++        # (generate_next_sentences_api: max_tokens=128). Without it, HF
++        # generate() runs to the model's context limit whenever ONE sequence in
++        # the batch never satisfies SentenceEndCriteria (which requires ALL
++        # sequences to have a complete new sentence): measured ~300s per stalled
++        # call vs a 1.6s median, 91-97% of all GPU time, 53-80 min/row.
++        max_candidate_tokens = max(int(os.environ.get("PMARK_HF_MAX_NEW_TOKENS", "128")), 1)
+         outputs = model.generate(
+-                    text_ids,
++                    batched_ids,
++                    max_new_tokens=max_candidate_tokens,
+                     stopping_criteria=stopping_criteria,
+                     num_return_sequences=1,
+                     do_sample=True,
+@@ -150,21 +229,37 @@ def generate_next_sentences_hf(model, tokenizer, prompt, num_sentences, debug=Fa
+                     top_p=0.95,
+                     pad_token_id=tokenizer.pad_token_id
+                 )
+-        # cleaning
+-        new_text_ids = outputs
+-        new_text = tokenizer.decode(new_text_ids[0, text_ids.size(1):-1], skip_special_tokens=True)
+-        full_text = tokenizer.decode(new_text_ids[0], skip_special_tokens=True)
+-        sentence=new_text.replace("\n","").replace("“","\"").replace("”","\"").rstrip()
+-        ending_punctuations = {'.', '?', '!', '\"'}
+-        if not sentence or sentence[-1] not in ending_punctuations:
+-            sentence += '.'
+-        generated_texts.append(new_text)
+-
+-        if debug:
+-            print(f"Generated text: {new_text}\nFull text: {full_text}")
+-            print("-------------")
++        if debug_timing:
++            new_len = int(outputs.size(1) - text_ids.size(1))
++            print(
++                "[pmark-debug] hf-generate-done "
++                f"elapsed={time.time() - generate_start:.1f}s new_tokens={new_len} "
++                f"steps={getattr(stop_criteria, 'steps', -1)} criteria_s={getattr(stop_criteria, 'criteria_seconds', 0.0):.1f}",
++                flush=True,
++            )
++            stop_criteria.criteria_seconds = 0.0; stop_criteria.steps = 0
++        for row_ids in outputs:
++            ending_punctuations = {'.', '?', '!', '\"'}
++            if sentence_mode == "first":
++                new_text = tokenizer.decode(row_ids[text_ids.size(1):], skip_special_tokens=True)
++                full_text = prompt + new_text
++                sentences = sent_tokenize(full_text)
++                if len(sentences) <= prompt_sentence_count:
++                    continue   # no complete new sentence: the reference path drops it too
++                sentence = sentences[prompt_sentence_count].replace("\n","").replace("“","\"").replace("”","\"").rstrip()
++            else:
++                new_text = tokenizer.decode(row_ids[text_ids.size(1):-1], skip_special_tokens=True)
++                full_text = tokenizer.decode(row_ids, skip_special_tokens=True)
++                sentence=new_text.replace("\n","").replace("“","\"").replace("”","\"").rstrip()
++            if not sentence or sentence[-1] not in ending_punctuations:
++                sentence += '.'
++            generated_texts.append(sentence)
++
++            if debug:
++                print(f"Generated text: {new_text}\nFull text: {full_text}")
++                print("-------------")
+     if dedup:
+-        generated_sentences = list(set(generated_sentences))
++        generated_texts = _dedup_preserve_order(generated_texts)
+     return generated_texts
+ 
+ 
+@@ -223,6 +318,8 @@ def speculative_sample_next_sentence(embedder, prompt, gen_cossim=None,num_sampl
+         print("-------------")
+ 
+     if savefig:
++        plt, sns = _load_plotting()
++    if savefig and plt is not None and sns is not None:
+         os.makedirs(os.path.dirname(savefig), exist_ok=True)
+         plt.figure(figsize=(8, 6))
+         sns.kdeplot(fast_cossim, fill = True, label="Fast")
